@@ -1,1 +1,14 @@
+# Shell scripts (*.sh) must use Unix-style line endings (LF) to run properly on Linux.
+# Git for Windows commonly configures core.autocrlf=true during installation,
+#   which converts line endings to Windows style (carriage return plus line feed, or CRLF) when files are checked out.
+#  This can prevent shell scripts from running correctly on Linux. 
+#
+# The rule below overrides this conversion:
+#   *.sh   = Applies the rule to all files ending in .sh (shell scripts).
+#   text   = Tells Git to treat these files as text and normalize their line
+#            endings to LF when storing them in the repository.
+#   eol=lf = Tells Git to use Unix-style line endings (LF) when checking out
+#            these files, regardless of the operating system or core.autocrlf
+#            setting.
+
 *.sh text eol=lf
