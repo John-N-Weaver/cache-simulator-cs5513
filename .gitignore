@@ -197,12 +197,11 @@ cython_debug/
 .abstra/
 
 # Visual Studio Code
-#   Visual Studio Code specific template is maintained in a separate VisualStudioCode.gitignore that
+#  Visual Studio Code specific template is maintained in a separate VisualStudioCode.gitignore that
 #   can be found at https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 #   and can be added to the global gitignore or merged into this file. However, if you prefer, you
-#   could uncomment the following to ignore the entire vscode folder
-# .vscode/
-# Temporary file for partial code execution
+#   could uncomment the following to ignore the entire vscode folder ".vscode/"
+#  Temporary file for partial code execution
 tempCodeRunnerFile.py
 
 # Ruff stuff:
@@ -221,3 +220,10 @@ __marimo__/
 
 # Memory trace files
 traces/
+
+# Python virtual environment
+#  Exclude the .venv folder from Git because it contains local Python executables,
+#   installed packages, and computer-specific paths that should not be shared.
+#  GitHub synchronizes the project's source code and configuration files, while
+#   each developer creates a separate virtual environment after cloning the repository.
+.venv/
