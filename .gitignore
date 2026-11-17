@@ -219,7 +219,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Memory trace files
-traces/
+memory_traces/
 
 # Python virtual environment
 #  Exclude the .venv folder from Git because it contains local Python executables,
