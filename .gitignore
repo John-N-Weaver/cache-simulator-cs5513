@@ -227,3 +227,7 @@ traces/
 #  GitHub synchronizes the project's source code and configuration files, while
 #   each developer creates a separate virtual environment after cloning the repository.
 .venv/
+
+# VS Code workspace settings, created automatically by the Python Environments extension.
+# Kept out of the repository because each computer generates its own copy.
+.vscode/settings.json
