@@ -1161,21 +1161,60 @@ The automated records below this heading, before delivery, are sandbox Linux ver
 - Second browser verification: 4 checks PASS (trace filter, missing sweeps, invalid CSV and preservation of existing data), 2.628 seconds total. Phone horizontal overflow: none.
 
 
-### Automated test run (2026-11-28T05:24:39+00:00)
-- Test groups: test_parser, test_cache, test_sim, test_wrapper, test_diagnose, test_experiments
-- Environment: Windows, Python 3.14.10
-- Tests run: 80
-- Elapsed wall-clock seconds: 5.782
-- Result: PASS
-- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
-- Timing scope: test loading and execution, excluding log writing.
+## John's latest requirement confirmation, 28 Nov 2026, 05:25 UTC
+- Uploaded output: `python3 run_tests.py` in John's Git Bash on Windows.
+- Tests run: 80. Outcome: PASS (OK); every listed test passed.
+- unittest test-execution duration: 5.680 seconds.
+- Runner elapsed interval: 5.782 seconds, as printed in John's output.
+- The runner reported appending this run to John's local change_log.md. This entry transcribes the same run, not an additional execution. No local tests were rerun for this confirmation.
+- Confirms the implemented work through REQ-029, including the ten experiment automation tests, subject to the documented naive_dgemm reference-data exception and outstanding final environment/submission checks. REQ-002 documentation remains ongoing.
+- Actual ls/gcc experiment sweeps and minimum-rate findings (REQ-030/REQ-031), the additional-factor experiment (REQ-032), report and remaining submission requirements are not established by this test output.
+- John's Git execute-bit check and a run on the course fox servers remain unverified.
+- Updated TODO to remove the stale pending user confirmation for the experiment tests and stale Python implementation checkboxes; updated roadmap with this run's timings. No simulator or app behavior changed.
+
+## File-purpose Word guide, 28 Nov 2026
+- Created a downloadable ten-page Word guide describing all 21 current simulator ZIP files, supplementary project documents, generated items, and historical non-trace downloads. Memory traces and trace-only archives are excluded.
+- Distinguished the required cache.py implementation from cache_sim.py, and identified the older standalone cachesim.py still present in Files. Corrected the earlier statement that no saved legacy copy existed. The legacy program expects parser None results and is incompatible with the current parser's malformed-line ValueError behavior.
+- Compared the latest saved simulator ZIP with the working folder: program/test files match; TODO.md and change_log.md have newer working documentation/history entries.
+- No source files were deleted, renamed or changed. No simulator tests were rerun: test count and elapsed test duration for this documentation-only request are not recorded.
+- Document verification: Word package validation passed; all ten rendered pages were visually reviewed, and first-page references were corrected. No simulator timing was inferred from document generation.
 
 
-### Automated test run (2026-11-28T05:51:30+00:00)
-- Test groups: test_parser, test_cache, test_sim, test_wrapper, test_diagnose, test_experiments
-- Environment: Windows, Python 3.14.10
-- Tests run: 80
-- Elapsed wall-clock seconds: 4.890
-- Result: PASS
-- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
-- Timing scope: test loading and execution, excluding log writing.
+## John's test confirmation after removing the legacy cachesim.py, 28 Nov 2026, 05:54 UTC
+- Uploaded output: `python3 run_tests.py` in John's Git Bash on Windows, run after deleting the legacy standalone `cachesim.py`.
+- Tests run: 80. Outcome: PASS (OK); every listed test passed.
+- unittest test-execution duration: 4.824 seconds.
+- Runner elapsed interval: 4.890 seconds, as printed in John's output.
+- Confirms the deletion changed nothing: the simulator still imports only `cache.py`, `trace_parser.py` and `cache_sim.py`.
+- No source files were changed for this confirmation and no local tests were rerun.
+- The follow-up line-count question was answered from a read-only count of project files; no files were modified.
+
+
+## GitHub push guide, 28 Nov 2026
+- Created a downloadable step-by-step guide for pushing the simulator folder from Git Bash on Windows to a GitHub repository: create an empty repository, detect an existing repository, stage and verify the 21 files, restore the execute bit on run_sim.sh, commit with the prepared message file, rename the branch to main, add the HTTPS remote, push, and verify the result.
+- Recorded the Windows-specific permission risk: NTFS has no execute bit, so a plain commit records run_sim.sh as 100644 instead of the required 755. The guide's check is `git ls-files -s run_sim.sh` showing 100755.
+- Flagged two commit-message corrections: the SEPARATE CACHE LAB WEB APP section should be removed when only the simulator folder is pushed, and the quoted timings (6.096 / 6.179 seconds) predate the newest run (4.824 / 4.890 seconds).
+- Confirmed the repository state before the guide: working tree clean, branch main, all 21 simulator files already tracked, and traces, __pycache__ and .venv excluded by the simulator .gitignore.
+- No simulator or app source files were changed. No tests were rerun: test count and elapsed test duration for this documentation-only request are not recorded.
+
+
+## jnw-test published to GitHub, 28 Nov 2026, 06:10 UTC
+- John's `git push --force-with-lease origin jnw-test` reported `+ d7de0a6...3cc14a3 jnw-test -> jnw-test (forced update)`, so the remote `jnw-test` branch now equals the local commit `3cc14a3` "Add cache simulator, experiment sweeps and Cache Lab analysis".
+- That commit contains 20 files with 4151 insertions and 212 deletions, deletes the legacy `cachesim.py`, creates `change_log.md`, `diagnose_trace.py`, `run_experiments.py`, `run_references.py`, `run_tests.py` and the five new test files, and changes `run_sim.sh` from mode 100644 to 100755.
+- The replaced remote commit `d7de0a6` "Added small memory traces" held only `1KB_64B`, `gcc.trace.txt` and `ls.trace.txt`. John confirmed those were his own uploads through the GitHub web editor and are not wanted in the repository, so dropping that commit was the intended outcome.
+- The three trace files remain on John's machine as untracked working files; nothing was deleted locally. They are still visible in `git status` because the simulator `.gitignore` covers `traces/` and `memory_traces/` folders, not these loose filenames.
+- No simulator or app source files were changed for this publication step. No tests were rerun: test count and elapsed test duration are not recorded.
+
+
+## Remote branch verified and trace-file Git decision, 28 Nov 2026, 06:11 UTC
+- John's `git ls-remote origin jnw-test` reported `3cc14a31c56e472851827fdfb783a060ba81a5ba  refs/heads/jnw-test`, confirming the remote branch tip is exactly the local simulator commit.
+- John chose to leave `.gitignore` unchanged, so `1KB_64B`, `gcc.trace.txt` and `ls.trace.txt` stay untracked working files that `git status` lists but `git add` of the named simulator files never stages.
+- REQ-021 execute-bit verification is now closed: John's `git ls-files --stage -- run_sim.sh` showed `100755`, the commit recorded `mode change 100644 => 100755 run_sim.sh`, and the push carried that mode to GitHub.
+- Roadmap updated to record the publication, the verification, the trace-file decision, and the remaining pull-request step.
+- No simulator or app source files were changed. No tests were rerun: test count and elapsed test duration are not recorded.
+
+
+## Next-session note added, 28 Nov 2026, 06:12 UTC
+- John signed off for the night and asked that the real experiment sweeps be explained when he logs back in, rather than run now.
+- Added a roadmap item that holds that explanation: what `python3 run_experiments.py` does, the 32 KB / 8-way / 64 B baseline, the three one-factor-at-a-time sweeps, the 20 rows per trace for `ls.trace.txt` and `gcc.trace.txt`, the exact-count CSV at `experiment_results.csv`, the unchanged graded stdout, and how the results feed REQ-030, REQ-031 and REQ-032.
+- No sweep was executed and no CSV was produced. No simulator or app source files were changed. No tests were rerun: test count and elapsed test duration are not recorded.
