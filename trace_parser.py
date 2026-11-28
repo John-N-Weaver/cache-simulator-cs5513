@@ -8,44 +8,42 @@ A good trace line looks like this:
     PC (ignored)    | memory address (the one we simulate)
                     R = read, W = write
 
-Real traces contain broken lines: pieces of lines, two lines glued
-together, or markers like "#eof". The assignment says to skip those,
-so parse_line() returns None for anything that doesn't look right.
+parse_line() performs exactly the three checks in REQ-007: the line has
+three fields, the operation is R or W, and the memory address is valid
+hexadecimal. REQ-027 confirmed this choice against every Table 1 trace.
+The PC is not validated because it is never used for cache lookup or
+placement. Strict PC validation rejected one additional bw_mem record but
+changed no hit/miss count or printed reference rate, so extra rejection has
+no calibration benefit and could discard an otherwise usable access.
+
+A malformed line raises ValueError. cache_sim.run_trace() catches that
+error, counts the skipped line, and continues with the next line.
 """
 
 
 def parse_line(line):
     """
-    Parse one trace line.
+    Return (op, address), for example ('R', 64), for one trace line.
 
-    Returns a tuple (op, address), for example ('R', 64), where op is
-    'R' or 'W' and address is an int. Returns None if the line is
-    malformed, so the caller can skip it.
+    op is 'R' or 'W' and address is an integer. Raise ValueError if the
+    line does not have exactly three fields, the operation is not R or W,
+    or the memory address cannot be converted from hexadecimal.
     """
-    # split() with no argument splits on any whitespace and also drops
-    # the newline at the end, so "0x10: R 0x40\n" -> ['0x10:', 'R', '0x40']
+    # No-argument split() tolerates tabs, repeated spaces and the trailing
+    # newline, so harmless spacing differences don't reject a good line.
     parts = line.split()
 
-    # A good line has exactly 3 pieces. Glued-together lines have more,
-    # fragments have fewer.
+    # Exactly three fields rejects fragments and two lines glued together.
     if len(parts) != 3:
-        return None
+        raise ValueError("trace line must contain exactly three fields")
 
-    pc, op, addr = parts
+    _, op, address_text = parts
 
-    # The first piece is the PC followed by a colon, like "0x7f53a8cb3c23:".
-    if not pc.endswith(":"):
-        return None
-
-    # The second piece must be exactly R or W.
+    # Reject unknown operations rather than silently treating them as reads.
     if op not in ("R", "W"):
-        return None
+        raise ValueError("trace operation must be R or W")
 
-    try:
-        # int(text, 16) reads hexadecimal. It raises ValueError on bad
-        # text like "zz". We check the PC is real hex (pc[:-1] drops the
-        # colon) but don't keep it: only the memory address matters.
-        int(pc[:-1], 16)
-        return (op, int(addr, 16))
-    except ValueError:
-        return None
+    # int(..., 16) accepts hexadecimal with or without "0x". The latter is
+    # needed because the 4MB_4B and 32MB_4B traces omit the prefix. A bad
+    # address naturally raises ValueError for run_trace() to catch.
+    return op, int(address_text, 16)
