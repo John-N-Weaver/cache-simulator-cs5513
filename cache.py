@@ -45,6 +45,7 @@ def require_power_of_two(value, name):
         raise ValueError(f"{name} must be a positive power of two")
 
 
+# X/2^S*N, 1MB/2^6*16 = 2^20/2^6*2^4 => 2^20 / 2^10 => 2^10
 def count_sets(cache_size, ways, block_size=BLOCK_SIZE):
     """
     Return the number of sets in a cache.
@@ -58,6 +59,7 @@ def count_sets(cache_size, ways, block_size=BLOCK_SIZE):
     require_power_of_two(ways, "ways")
     require_power_of_two(block_size, "block size")
 
+    # X / (2^S * N)
     num_blocks = cache_size // block_size
     if num_blocks < ways or num_blocks % ways != 0:
         raise ValueError("cache size and ways don't fit together")
@@ -89,11 +91,13 @@ def split_address(address, num_sets, block_size=BLOCK_SIZE):
 class Cache:
     """A set-associative cache with true LRU replacement and write-back."""
 
-    def __init__(self, cache_size, ways, block_size=BLOCK_SIZE):
+    def __init__(self, cache_size, ways, block_size=BLOCK_SIZE, non_lru=False):
         """Build an empty cache; all sizes are bytes and default blocks are 64 B."""
         self.ways = ways
         self.block_size = block_size
         self.num_sets = count_sets(cache_size, ways, block_size)
+
+        self.non_lru = non_lru
 
         # One OrderedDict per set: keys are tags, values are dirty bits.
         # OrderedDict gives true LRU with O(1) lookup, move-to-newest and
@@ -116,38 +120,43 @@ class Cache:
         Returns True on a hit and False on a miss, and updates the
         hit/miss/write-back counters.
         """
-        set_index, tag = split_address(address, self.num_sets, self.block_size)
-        s = self.sets[set_index]
-        is_write = (op == "W")
 
-        if tag in s:
-            self.hits += 1
-            # Reads and writes both count as a "use" for LRU purposes.
-            # Without promotion on every hit, this would behave like FIFO.
-            s.move_to_end(tag)
-            if is_write:
-                # Only a write sets dirty. A read deliberately leaves the bit
-                # unchanged: clean stays clean, and dirty still needs write-back.
-                s[tag] = True
-            return True
+        if self.non_lru:    
+            print(NotImplementedError)
 
-        self.misses += 1
-        if len(s) >= self.ways:
-            # last=False pops the oldest entry, which is the LRU victim.
-            _, was_dirty = s.popitem(last=False)
-            if was_dirty:
-                # The deferred memory update happens only at eviction.
-                # Count the victim once, regardless of its number of writes;
-                # other dirty lines stay cached and do not count (REQ-015).
-                self.writebacks += 1
-        # Write-allocate: write misses also load the block. Confirmed by
-        # matching the handout's reference miss rates for ls and gcc.
-        # W inserts a dirty block; R inserts a clean one. This fresh dirty
-        # bit belongs to the incoming block, never to the evicted victim.
-        # A new key is appended at the most-recent end because loading the
-        # block serves the current access, which is its first use (REQ-014).
-        s[tag] = is_write
-        return False
+        else:
+            set_index, tag = split_address(address, self.num_sets, self.block_size)
+            s = self.sets[set_index]
+            is_write = (op == "W")
+
+            if tag in s:
+                self.hits += 1
+                # Reads and writes both count as a "use" for LRU purposes.
+                # Without promotion on every hit, this would behave like FIFO.
+                s.move_to_end(tag)
+                if is_write:
+                    # Only a write sets dirty. A read deliberately leaves the bit
+                    # unchanged: clean stays clean, and dirty still needs write-back.
+                    s[tag] = True
+                return True
+
+            self.misses += 1
+            if len(s) >= self.ways:
+                # last=False pops the oldest entry, which is the LRU victim.
+                _, was_dirty = s.popitem(last=False)
+                if was_dirty:
+                    # The deferred memory update happens only at eviction.
+                    # Count the victim once, regardless of its number of writes;
+                    # other dirty lines stay cached and do not count (REQ-015).
+                    self.writebacks += 1
+            # Write-allocate: write misses also load the block. Confirmed by
+            # matching the handout's reference miss rates for ls and gcc.
+            # W inserts a dirty block; R inserts a clean one. This fresh dirty
+            # bit belongs to the incoming block, never to the evicted victim.
+            # A new key is appended at the most-recent end because loading the
+            # block serves the current access, which is its first use (REQ-014).
+            s[tag] = is_write
+            return False
 
     def miss_rate(self):
         """Return misses / valid accesses as a fraction, not a percentage.

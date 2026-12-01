@@ -221,6 +221,7 @@ __marimo__/
 # Memory trace files
 traces/
 memory_traces/
+memory_trace/
 
 # Python virtual environment
 #  Exclude the .venv folder from Git because it contains local Python executables,
@@ -232,3 +233,5 @@ memory_traces/
 # VS Code workspace settings, created automatically by the Python Environments extension.
 # Kept out of the repository because each computer generates its own copy.
 .vscode/settings.json
+
+*.csv

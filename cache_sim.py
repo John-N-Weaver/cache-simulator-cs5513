@@ -73,8 +73,8 @@ def run_trace(trace_file, cache):
 
 def main():
     """Parse the command line, run the trace through the cache, print the miss rate."""
-    parser = argparse.ArgumentParser(description="LRU write-back cache simulator")
-    parser.add_argument("trace", help="path to a plain-text memory trace file")
+    parser = argparse.ArgumentParser(description="LRU or non-LRU write-back cache simulator")
+    parser.add_argument("--trace", help="path to a plain-text memory trace file")
     # Size is given in KB, not bytes, because the handout's reference
     # configurations are all stated in KB/MB; whole KB also avoids typos
     # with very long byte counts.
@@ -88,9 +88,12 @@ def main():
                         help=f"block size in bytes (default {BLOCK_SIZE})")
     parser.add_argument("--show-skipped", action="store_true",
                         help="report skipped lines to stderr after a successful run")
+    parser.add_argument("--non_lru", action="store_true", help="Enable non-lru replacement")
     args = parser.parse_args()
 
-    cache = Cache(args.size_kb * 1024, args.ways, args.block_size)
+    print(args)
+
+    cache = Cache(args.size_kb * 1024, args.ways, args.block_size, args.non_lru)
 
     with open(args.trace) as trace_file:
         # Retain the count so diagnostics do not require a second trace read.
