@@ -17,7 +17,7 @@ simulator's one-line standard output.
 Usage:
     python3 run_tests.py [test_module ...] [--log PATH]
 
-The default groups contain 105 simulator, wrapper, diagnostic, parser, cache,
+The default groups contain 110 simulator, wrapper, diagnostic, parser, cache,
 and experiment tests. test_runner and test_references can be selected
 explicitly as additional groups. Counts refer to unittest methods rather than
 individual assertions or subtests. Failures, errors, skips, repeated runs, and

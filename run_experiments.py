@@ -21,6 +21,14 @@ the default destination is experiment_results.csv beside this script. Other
 inputs and destinations can be selected explicitly:
     python3 run_experiments.py --trace TRACE [--trace TRACE ...] [--output CSV]
 
+Each run appends its rows to the destination CSV, so earlier results are kept.
+A new or empty file receives the header first. The run_timestamp column
+records when the run started, in the local time of the computer running it
+(YYYY-MM-DD HH:MM:SS), and every row from one run shares that value. If an
+existing file has different columns, such as a CSV from an older version of
+this script, the run stops before simulating anything and leaves the file
+unchanged. Choose another --output path, or rename the old file, to continue.
+
 The design varies one factor at a time around a 32 KB, 8-way, 64-byte, LRU
 baseline:
 
@@ -42,7 +50,9 @@ geometries remain visible as skipped rows with explanatory reasons.
 
 import argparse
 import csv
+import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 
@@ -60,8 +70,11 @@ SIZE_KB_SWEEP = (1, 4, 16, 32, 64, 256, 1024, 8192, 32768)
 WAYS_SWEEP = (1, 2, 4, 8, 16, "full")
 BLOCK_SIZE_SWEEP = (16, 32, 64, 128, 256)
 
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"  # Excel reads this as a date and time.
+
 CSV_FIELDS = (
-    "trace_file", "sweep", "cache_size_kb", "cache_size_bytes", "ways",
+    "run_timestamp", "trace_file", "sweep", "cache_size_kb",
+    "cache_size_bytes", "ways",
     "associativity", "block_size_bytes", "replacement_policy", "write_policy",
     "status", "accesses", "hits", "misses", "miss_rate_percent",
     "writebacks", "skipped_lines", "run_seconds", "timing_scope",
@@ -212,16 +225,70 @@ def run_trace_batch(trace_path, configurations):
             for configuration in configurations]
 
 
-def write_csv(rows, output_path):
+def check_output(output_path):
     """
     Purpose:
-        Write the complete experiment table with a stable column order.
-        This operation does not modify the simulator's standard output.
+        Confirm that results can be appended to output_path.
+
+    Returns:
+        True when the file is missing or empty and needs a header, and False
+        when it already has the current header.
+
+    Raises:
+        ValueError when the existing header differs from CSV_FIELDS, so rows
+        with different columns are never mixed into one file.
     """
-    with Path(output_path).open("w", encoding="utf-8", newline="") as csv_file:
+    path = Path(output_path)
+    if not path.exists() or path.stat().st_size == 0:
+        return True
+    # utf-8-sig accepts the byte-order mark Excel adds when it saves a CSV.
+    with path.open(newline="", encoding="utf-8-sig") as csv_file:
+        header = next(csv.reader(csv_file), [])
+    if header != list(CSV_FIELDS):
+        raise ValueError(
+            f"{path} has different columns than this version of "
+            "run_experiments.py writes. Use --output to choose another file, "
+            "or rename the existing file, then run again.")
+    return False
+
+
+def write_csv(rows, output_path, run_timestamp=None):
+    """
+    Purpose:
+        Append experiment rows with a stable column order and a shared
+        run timestamp. This operation does not modify the simulator's
+        standard output.
+
+    Inputs:
+        rows          - Result dictionaries from run_trace_batch().
+        output_path   - CSV destination; created if missing.
+        run_timestamp - Text for the run_timestamp column. Defaults to the
+                        current local time in TIMESTAMP_FORMAT.
+
+    Outputs:
+        Returns True when a new file (with header) was started and False
+        when rows were appended to an existing file.
+    """
+    if run_timestamp is None:
+        run_timestamp = datetime.now().strftime(TIMESTAMP_FORMAT)
+    path = Path(output_path)
+    needs_header = check_output(path)
+    if not needs_header:
+        # A file edited by hand may end without a newline; add one so the
+        # first appended row starts on its own line.
+        with path.open("rb") as existing:
+            existing.seek(-1, 2)
+            ends_with_newline = existing.read(1) in (b"\n", b"\r")
+        if not ends_with_newline:
+            with path.open("a", encoding="utf-8", newline="") as csv_file:
+                csv_file.write("\r\n")
+    with path.open("a", encoding="utf-8", newline="") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=CSV_FIELDS)
-        writer.writeheader()
-        writer.writerows(rows)
+        if needs_header:
+            writer.writeheader()
+        writer.writerows({**row, "run_timestamp": run_timestamp}
+                         for row in rows)
+    return needs_header
 
 
 def main(argv=None):
@@ -236,10 +303,21 @@ def main(argv=None):
     parser.add_argument("--trace", action="append", type=Path,
                         help="trace path; repeat for multiple traces")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
-                        help="CSV destination (default: beside this script)")
+                        help="CSV destination; results are appended "
+                             "(default: beside this script)")
     args = parser.parse_args(argv)
     traces = args.trace or list(DEFAULT_TRACES)
     configurations = sensitivity_configurations()
+    # Record the start time once so every row from this run shares it.
+    run_timestamp = datetime.now().strftime(TIMESTAMP_FORMAT)
+
+    # Check the destination before simulating, so a column mismatch is
+    # reported in seconds rather than after a long run.
+    try:
+        check_output(args.output)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
 
     rows = []
     for trace_path in traces:
@@ -247,8 +325,10 @@ def main(argv=None):
         rows.extend(batch)
         print(f"Completed {trace_path}: {len(batch)} configurations, "
               f"{batch[0]['run_seconds']} seconds")
-    write_csv(rows, args.output)
-    print(f"Wrote {len(rows)} rows to {args.output}")
+    new_file = write_csv(rows, args.output, run_timestamp)
+    action = "Wrote" if new_file else "Appended"
+    print(f"{action} {len(rows)} rows to {args.output} "
+          f"(run {run_timestamp})")
     return 0
 
 

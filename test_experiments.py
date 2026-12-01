@@ -26,6 +26,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from datetime import datetime
 import unittest
 
 import run_experiments as experiments
@@ -205,6 +206,93 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertEqual(len(rows), 32)
         self.assertIn("Wrote 32 rows", result.stdout)
         self.assertTrue(all(row["accesses"] == "3" for row in rows))
+
+    def test_append_keeps_earlier_rows_and_writes_one_header(self):
+        """Verify a second run appends below the first under one header."""
+        configuration = experiments.Configuration("test", 1, 1, 64, "1-way")
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "short.trace.txt"
+            trace.write_text("0x1: R 0x00\n", encoding="utf-8")
+            rows = experiments.run_trace_batch(trace, [configuration])
+            output = Path(folder) / "results.csv"
+            first = experiments.write_csv(rows, output, "2026-12-01 09:00:00")
+            second = experiments.write_csv(rows, output,
+                                           "2026-12-01 10:30:00")
+            text = output.read_text(encoding="utf-8")
+            with output.open(newline="", encoding="utf-8") as stream:
+                saved = list(csv.DictReader(stream))
+        self.assertEqual((first, second), (True, False))
+        self.assertEqual(text.count("run_timestamp"), 1)
+        self.assertEqual([row["run_timestamp"] for row in saved],
+                         ["2026-12-01 09:00:00", "2026-12-01 10:30:00"])
+        self.assertEqual(list(saved[0]), list(experiments.CSV_FIELDS))
+
+    def test_one_run_shares_one_timestamp_in_excel_readable_format(self):
+        """Verify every row of a run carries the same YYYY-MM-DD HH:MM:SS."""
+        configurations = experiments.sensitivity_configurations()[:3]
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "short.trace.txt"
+            trace.write_text("0x1: R 0x00\n", encoding="utf-8")
+            rows = experiments.run_trace_batch(trace, configurations)
+            output = Path(folder) / "results.csv"
+            experiments.write_csv(rows, output)
+            with output.open(newline="", encoding="utf-8") as stream:
+                stamps = [row["run_timestamp"]
+                          for row in csv.DictReader(stream)]
+        self.assertEqual(len(set(stamps)), 1)
+        datetime.strptime(stamps[0], "%Y-%m-%d %H:%M:%S")
+
+    def test_mismatched_header_is_rejected_and_file_left_unchanged(self):
+        """Verify rows never append under an older or different header."""
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "old.csv"
+            old_text = "trace_file,sweep,hits\nls.trace.txt,test,5\n"
+            output.write_text(old_text, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                experiments.write_csv([], output, "2026-12-01 09:00:00")
+            self.assertEqual(output.read_text(encoding="utf-8"), old_text)
+
+    def test_excel_saved_file_with_bom_and_no_final_newline_appends(self):
+        """Verify a header with Excel's byte-order mark is still accepted."""
+        configuration = experiments.Configuration("test", 1, 1, 64, "1-way")
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "short.trace.txt"
+            trace.write_text("0x1: R 0x00\n", encoding="utf-8")
+            rows = experiments.run_trace_batch(trace, [configuration])
+            output = Path(folder) / "results.csv"
+            output.write_text("\ufeff" + ",".join(experiments.CSV_FIELDS),
+                              encoding="utf-8")
+            experiments.write_csv(rows, output, "2026-12-01 09:00:00")
+            with output.open(newline="", encoding="utf-8-sig") as stream:
+                saved = list(csv.DictReader(stream))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["run_timestamp"], "2026-12-01 09:00:00")
+        self.assertEqual(saved[0]["misses"], "1")
+
+    def test_cli_appends_runs_and_stops_early_on_mismatched_file(self):
+        """Verify two CLI runs give 64 rows, and a mismatch exits first."""
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "short.trace.txt"
+            output = Path(folder) / "results.csv"
+            old = Path(folder) / "old.csv"
+            trace.write_text("0x1: R 0x00\n", encoding="utf-8")
+            old.write_text("trace_file,hits\nx,1\n", encoding="utf-8")
+            script = Path(experiments.__file__).resolve()
+            runs = [subprocess.run(
+                [sys.executable, str(script), "--trace", str(trace),
+                 "--output", str(target)],
+                capture_output=True, text=True)
+                for target in (output, output, old)]
+            with output.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            old_after = old.read_text(encoding="utf-8")
+        self.assertIn("Wrote 32 rows", runs[0].stdout)
+        self.assertIn("Appended 32 rows", runs[1].stdout)
+        self.assertEqual(len(rows), 64)
+        self.assertEqual(runs[2].returncode, 1)
+        self.assertNotIn("Completed", runs[2].stdout)
+        self.assertIn("different columns", runs[2].stderr)
+        self.assertEqual(old_after, "trace_file,hits\nx,1\n")
 
     def test_default_simulator_stdout_is_still_exactly_one_line(self):
         with tempfile.TemporaryDirectory() as folder:
