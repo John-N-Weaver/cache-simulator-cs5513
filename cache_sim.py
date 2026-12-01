@@ -1,69 +1,93 @@
 """
-cache_sim.py - command-line entry point for the cache simulator.
+cache_sim.py
+
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Coordinates command-line argument processing, streaming trace input, cache
+simulation, optional skipped-line diagnostics, and final miss-rate formatting.
+The trace parser and cache implementation remain in separate modules so input
+validation and cache behavior can be tested independently.
+
+The module supports two uses:
+
+1. Single-trace user command. A trace path with no optional settings uses a
+   1024 KB (1 MiB), 16-way cache with 64-byte blocks, exact LRU replacement,
+   and write-back updates. Standard output contains exactly one line:
+
+       Cache miss rate: XX.XX%
+
+   run_sim.sh supplies this simple one-argument interface. The skipped-line
+   count is hidden unless explicitly requested, and no experiment summary is
+   added to standard output.
+
+2. Configurable experiment command. Optional --size-kb, --ways, and
+   --block-size settings vary the cache geometry, and --policy selects LRU
+   (default) or FIFO replacement for sensitivity analysis.
+   --show-skipped reports malformed-line counts to standard error after a
+   successful run. These options support investigation without changing the
+   default one-line result used for an ordinary invocation.
 
 Usage:
     python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
-                           [--block-size N] [--show-skipped]
+                           [--block-size N] [--policy {LRU,FIFO}]
+                           [--show-skipped]
 
-Reads a memory trace one line at a time, sends every valid access to a
-Cache (see cache.py), and prints exactly one line:
+run_trace() processes one record at a time and returns the number of malformed
+lines skipped. Such lines never reach the cache and do not enter the miss-rate
+denominator because they are not valid memory accesses.
 
-    Cache miss rate: XX.XX%
-
-Defaults (1024 KB = 1 MB, 16-way) are the required submission
-configuration. The grader calls run_sim.sh with only a trace path, so
-the defaults must always produce the graded result. The optional flags
-exist only for the experiments (different sizes, associativities, and block sizes).
-
-run_trace() counts malformed lines it skips and returns that count for
-debugging. Skipped lines are not valid accesses, so REQ-027 keeps them out of
-both the cache and the miss-rate denominator. The count is hidden by default.
---show-skipped prints it to stderr, leaving stdout with only the miss-rate
-line (REQ-019).
-
-Exit behaviour: argparse prints usage and exits with status 2 if the
-trace path is missing or a flag is not an integer. A cache size and
-way count that don't fit together raise ValueError from cache.py. A
-missing trace file raises FileNotFoundError. We let these errors stop
-the program on purpose: a wrong path or configuration should fail loudly
-rather than print a misleading miss rate. File-opening and read errors,
-including PermissionError and other OSError exceptions, propagate unchanged.
-Text decoding uses the platform default encoding with strict error handling.
-UnicodeDecodeError occurs during file iteration, outside the parsing try block,
-and stops processing. Unexpected programming errors also propagate; only
-ValueError and IndexError raised during parsing are counted as skipped lines.
-Fatal errors retain Python tracebacks and prevent a miss-rate result.
+Argument syntax errors are reported by argparse with exit status 2. Invalid
+cache geometry raises ValueError, and a missing trace raises
+FileNotFoundError. File-opening, reading, decoding, and unexpected programming
+errors propagate with their Python tracebacks. Only ValueError and IndexError
+raised directly by the parser are counted as malformed entries. Fatal errors
+produce no miss-rate result.
 """
 
 import argparse
 import sys
 
-from cache import BLOCK_SIZE, Cache
+from cache import BLOCK_SIZE, POLICIES, Cache
 from trace_parser import parse_line
 
-DEFAULT_SIZE_KB = 1024  # 1 MB, the required submission size
-DEFAULT_WAYS = 16       # the required submission associativity
+DEFAULT_SIZE_KB = 1024  # 1024 KB = 1 MiB for an ordinary user invocation.
+DEFAULT_WAYS = 16       # Sixteen lines per set for the default configuration.
 
 
 def run_trace(trace_file, cache):
     """
-    Process an open trace file line by line and return the skipped-line count.
+    Purpose:
+        Process an open text trace sequentially and return its skip count.
 
-    Only ValueError and IndexError raised by parse_line() are treated as
-    malformed entries. Errors fetching the next line or accessing the cache
-    are outside that catch, even if they share those exception types. This
-    keeps file failures, decoding problems, and cache bugs visible.
+    Inputs:
+        trace_file - Iterable text stream containing one trace record per line.
+        cache      - Cache-compatible object receiving each valid access.
+
+    Outputs:
+        Sends every valid address and operation to cache.access() exactly once.
+
+    Returns:
+        The number of records rejected by parse_line().
+
+    Rationale:
+        Streaming avoids storing a potentially large trace in memory. The
+        exception boundary surrounds parsing only: file iteration and cache
+        access remain outside it so read failures, decoding failures, and
+        cache defects cannot be mislabeled as malformed trace entries.
     """
     skipped_lines = 0
 
-    # Iterating the file object keeps only one line in memory, rather than
-    # loading a potentially multi-gigabyte trace with read() or readlines().
     for line in trace_file:
         try:
             op, address = parse_line(line)
         except (ValueError, IndexError):
-            # REQ-007 requires both exceptions to be caught. The count helps
-            # tests and the optional stderr report without changing cache statistics.
+            # The parser identified an unusable record. Counting it supports
+            # diagnostics without changing hit, miss, or write-back totals.
             skipped_lines += 1
             continue
         cache.access(address, op)
@@ -72,35 +96,48 @@ def run_trace(trace_file, cache):
 
 
 def main():
-    """Parse the command line, run the trace through the cache, print the miss rate."""
-    parser = argparse.ArgumentParser(description="LRU write-back cache simulator")
+    """
+    Purpose:
+        Parse command-line settings, simulate the selected trace, and print
+        the required two-decimal cache miss rate.
+
+    Outputs:
+        Writes one result line to stdout. With --show-skipped, also writes one
+        diagnostic line to stderr after successful processing.
+    """
+    parser = argparse.ArgumentParser(description="LRU/FIFO write-back cache simulator")
     parser.add_argument("trace", help="path to a plain-text memory trace file")
-    # Size is given in KB, not bytes, because the handout's reference
-    # configurations are all stated in KB/MB; whole KB also avoids typos
-    # with very long byte counts.
+
+    # Section: Expose experiment settings without changing ordinary defaults
+    # Capacities are expressed in KB to match the provided reference examples.
     parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB,
                         help=f"cache size in KB (default {DEFAULT_SIZE_KB} = 1 MB)")
     parser.add_argument("--ways", type=int, default=DEFAULT_WAYS,
                         help=f"associativity (default {DEFAULT_WAYS})")
-    # The constructor also accepts bytes directly for run_experiments.py;
-    # this flag gives the same configurability to command-line experiments.
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE,
                         help=f"block size in bytes (default {BLOCK_SIZE})")
+    # str.upper lets "fifo" and "FIFO" select the same policy.
+    parser.add_argument("--policy", type=str.upper, choices=POLICIES,
+                        default="LRU",
+                        help="replacement policy (default LRU)")
     parser.add_argument("--show-skipped", action="store_true",
                         help="report skipped lines to stderr after a successful run")
     args = parser.parse_args()
 
-    cache = Cache(args.size_kb * 1024, args.ways, args.block_size)
+    cache = Cache(args.size_kb * 1024, args.ways, args.block_size,
+                  policy=args.policy)
 
     with open(args.trace) as trace_file:
-        # Retain the count so diagnostics do not require a second trace read.
+        # Retain the count so an optional report does not require a second read.
         skipped_lines = run_trace(trace_file, cache)
 
-    # Diagnostics go to stderr so stdout stays compatible with the grader.
+    # Section: Keep diagnostics separate from the simulator result
     if args.show_skipped:
         print(f"Skipped lines: {skipped_lines}", file=sys.stderr)
 
-    # The grader compares stdout exactly, so the result has two decimal places.
+    # Section: Format only at the output boundary
+    # The cache retains an unrounded fraction; this line alone converts it to
+    # a percentage and rounds it to exactly two decimal places.
     print(f"Cache miss rate: {cache.miss_rate() * 100:.2f}%")
 
 

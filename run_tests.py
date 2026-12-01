@@ -1,9 +1,27 @@
-"""Run selected unittest groups and append one measured record per invocation.
+"""
+run_tests.py
 
-Uses Python 3's standard library only (REQ-001). Kept separate from the
-grading entry point so timing never changes its output (REQ-019/REQ-020).
-The default groups contain 80 simulator/experiment tests, not the runner's
-own tests. Use: python3 run_tests.py [test_module ...] [--log PATH]
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Runs selected Python unittest groups, measures the actual loading and execution
+interval, and appends one outcome record per invocation to change_log.md. The
+runner uses only the Python 3 standard library and remains separate from
+cache_sim.py and run_sim.sh, so test timing and log messages cannot alter the
+simulator's one-line standard output.
+
+Usage:
+    python3 run_tests.py [test_module ...] [--log PATH]
+
+The default groups contain 105 simulator, wrapper, diagnostic, parser, cache,
+and experiment tests. test_runner and test_references can be selected
+explicitly as additional groups. Counts refer to unittest methods rather than
+individual assertions or subtests. Failures, errors, skips, repeated runs, and
+empty suites remain visible in both the exit status and appended history.
 """
 
 import argparse
@@ -21,11 +39,19 @@ DEFAULT_LOG = Path(__file__).resolve().with_name("change_log.md")
 
 
 def append_run(log_path, groups, result, elapsed):
-    """Append, never replace, measurements and outcomes from this actual run.
+    """
+    Purpose:
+        Append a complete measurement record without replacing earlier runs.
 
-    testsRun counts unittest test methods, not assertions or subtests.
-    Skips remain visible because a skipped wrapper check is not confirmation.
-    A monotonic elapsed measurement is independent of clock adjustments.
+    Inputs:
+        log_path - Destination Markdown history file.
+        groups   - Selected unittest module or test names.
+        result   - Completed unittest.TestResult containing actual outcomes.
+        elapsed  - Measured monotonic interval in seconds.
+
+    Outputs:
+        Appends UTC time, environment, test count, elapsed seconds, and result
+        details to log_path. A log-write exception propagates to the caller.
     """
     status = "PASS" if result.wasSuccessful() else "FAIL"
     if result.testsRun == 0:
@@ -46,13 +72,22 @@ def append_run(log_path, groups, result, elapsed):
         f"{len(result.unexpectedSuccesses)}\n"
         "- Timing scope: test loading and execution, excluding log writing.\n"
     )
-    # A log-write error must remain visible, rather than claim it was saved.
+    # A failed write must remain visible so an unsaved result is not presented
+    # as preserved history.
     with Path(log_path).open("a", encoding="utf-8", newline="\n") as stream:
         stream.write(record)
 
 
 def run_tests(groups, log_path=DEFAULT_LOG, stream=None):
-    """Run once, log even failing results, and preserve failure exit status."""
+    """
+    Purpose:
+        Execute one selected suite, record its result, and return a status code.
+
+    Returns:
+        Zero only when at least one test ran and unittest reported success;
+        otherwise one. Timing and logging are performed for failures as well
+        as passes, preserving evidence of every invocation.
+    """
     output = sys.stderr if stream is None else stream
     start = perf_counter()
     suite = unittest.defaultTestLoader.loadTestsFromNames(groups)
@@ -65,7 +100,14 @@ def run_tests(groups, log_path=DEFAULT_LOG, stream=None):
 
 
 def main(argv=None):
-    """Allow one small group or the default simulator/experiment groups."""
+    """
+    Purpose:
+        Provide the command-line interface for selecting tests and a log file.
+
+    Inputs:
+        argv - Optional argument list for programmatic testing; None reads
+               the process command line.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("groups", nargs="*", help="unittest module or test names")
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG,

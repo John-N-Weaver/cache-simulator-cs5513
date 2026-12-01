@@ -1,14 +1,26 @@
 """
-test_parser.py - unit tests for trace_parser.py.
+test_parser.py
 
-Protects these parsing rules:
-  * a well-formed "0xPC: R|W 0xADDRESS" line yields the operation and the
-    memory address, never the PC;
-  * exactly three fields, an R/W operation, and a hexadecimal address are
-    required, while the unused PC is not validated;
-  * malformed lines raise ValueError so run_trace() can skip them.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
 
-Run with:  python3 test_parser.py -v
+Unit tests for trace_parser.py. The suite verifies that a well-formed
+"0xPC: R|W 0xADDRESS" record returns the operation and data memory address,
+never the program-counter field. It also verifies the three-field requirement,
+R/W operation validation, hexadecimal conversion, tolerance of whitespace, and
+rejection of malformed records with ValueError so run_trace() can skip them.
+
+The PC field is intentionally not validated because it does not participate in
+cache placement. Representative malformed fixtures cover empty text, fragments,
+unsupported operations, invalid addresses, missing or extra fields, and common
+trace metadata markers. Expected values are derived from the documented input
+format rather than from the implementation's output.
+
+Run with: python3 test_parser.py -v
 """
 
 import unittest
@@ -31,15 +43,27 @@ class TestParser(unittest.TestCase):
                          ("W", 0x7ffffa80977a8))
 
     def test_pc_is_not_validated(self):
-        # REQ-007 lists only three checks, none for the unused PC. Rejecting
-        # these lines would discard otherwise usable accesses and could alter
-        # the miss rate; REQ-027 will re-evaluate this choice against Table 1.
+        # The PC is a structural field but not an input to cache placement.
+        # These records confirm that unusual PC text does not discard an
+        # otherwise valid operation and data address or alter the miss rate.
         self.assertEqual(parse_line("0x10 R 0x40"), ("R", 64))
         self.assertEqual(parse_line("not-a-PC W 0x80"), ("W", 128))
 
+    def test_negative_memory_addresses_raise_value_error(self):
+        """Signed hexadecimal converts in Python but is not a valid address."""
+        for text in ('-0x1', '-0X40', '-40', '-1'):
+            for op in ('R', 'W'):
+                with self.subTest(text=text, op=op):
+                    with self.assertRaises(ValueError):
+                        parse_line(f'PC {op} {text}')
+
+    def test_zero_address_remains_valid(self):
+        """Zero is the lower valid boundary, not a malformed negative value."""
+        self.assertEqual(parse_line('PC R 0x0'), ('R', 0))
+
     def test_bad_lines_raise_value_error(self):
-        # Each case mirrors a broken line seen in real traces or one of the
-        # three checks required by REQ-007.
+        # Each case represents a malformed record observed in supplied traces
+        # or a distinct violation of the three documented validation checks.
         bad_lines = [
             "",                                     # empty string
             "\n",                                   # blank line

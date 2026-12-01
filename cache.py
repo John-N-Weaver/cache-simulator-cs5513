@@ -1,163 +1,317 @@
 """
-cache.py - a set-associative cache with true LRU replacement and write-back.
+cache.py
 
-Key ideas:
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
 
-  * Memory is handled in BLOCKS. Every byte in the same block is cached
-    together. The block size defaults to 64 bytes for the submission and
-    can be changed for experiments.
+Implements the set-associative cache used by the command-line simulator, the
+trace diagnostic, and the sensitivity-analysis tools. The module validates
+cache geometry, divides each memory address into a block offset, set index,
+and tag, applies exact Least Recently Used (LRU) or First-In, First-Out
+(FIFO) replacement, and models a write-back cache with write allocation on
+write misses. LRU is the default policy; FIFO supports replacement-policy
+experiments.
 
-  * The cache is split into SETS. Each block can only live in one set
-    (decided by its address), and each set holds up to WAYS blocks.
-        number of blocks = cache size / block size
-        number of sets   = number of blocks / ways
-    Special cases: ways = 1 is "direct-mapped"; one single set holding
-    every block is "fully associative".
+Memory is organized into fixed-size blocks. Every byte in one block shares a
+cache line, so an access to any byte in that block produces the same placement
+and hit/miss decision. The number of sets is derived as follows:
 
-  * The TAG tells apart the different blocks that share one set.
+    number of blocks = cache size / block size
+    number of sets   = number of blocks / ways
 
-  * LRU (Least Recently Used): when a set is full, throw out the block
-    that was used longest ago. This is TRUE LRU, not an approximation:
-    we keep every set in exact order of use.
+A one-way cache is direct-mapped. A cache with one set containing every line
+is fully associative. Other configurations are set-associative. Capacity and
+associativity may take any positive values that divide evenly, such as a
+48 KB, 12-way cache. Only the block size must be a power of two. Set counts
+need not be powers of two: a remainder selects the set and integer division
+supplies its tag.
+Capacity must still hold whole blocks and complete, equally sized sets.
 
-  * Write-back: a write only changes the cache copy and marks the block
-    DIRTY. A read never sets the dirty bit: clean blocks stay clean, and
-    blocks already dirtied by an earlier write stay dirty. Memory is
-    updated (a "write-back") only when a dirty block is evicted. On a
-    write miss we load the block into the cache ("write-allocate");
-    this matches the reference miss rates.
+Each set stores its tags in an OrderedDict whose first entry is the next
+eviction candidate. A miss inserts the incoming tag at the end, and a full set
+evicts only its first tag. Under LRU, a hit moves its tag to the end, so the
+order runs from least to most recently used. Under FIFO, a hit leaves the order
+unchanged, so the order runs from oldest to newest arrival. Activity in one
+set cannot alter replacement order in another. In a direct-mapped cache each
+set holds one line, so LRU and FIFO produce identical results.
 
-    This simulator models the policy, not memory contents: traces supply
-    addresses and operations but no data values. Dirty bits represent
-    pending modifications, and writebacks counts dirty eviction events.
-    Several writes to one resident block still require only one eventual
-    write-back. Dirty blocks still resident at trace end are not evictions.
+A write marks the resident or newly allocated block dirty. A read never sets
+or clears that state. A dirty block becomes clean when its pending update is
+written to memory during eviction. The block has left the cache at that point,
+so no resident dirty bit remains to clear. If the block is loaded again later,
+a read miss creates a clean entry and a write miss creates a dirty entry.
+Dirty blocks still resident when the trace ends are not flushed or counted as
+evictions.
+
+The trace supplies addresses and operation types but no data values. The
+simulator therefore records pending modifications with Boolean dirty bits and
+counts dirty evictions with writebacks; it does not model memory contents.
 """
 
 from collections import OrderedDict
 
-BLOCK_SIZE = 64  # default bytes per block; experiments may override it
+BLOCK_SIZE = 64  # Default block size in bytes; experiments may override it.
+POLICIES = ("LRU", "FIFO")  # Supported replacement policies; LRU is the default.
 
 
 def require_power_of_two(value, name):
-    """Reject values for which the bit-shift address formulas are invalid."""
+    """
+    Purpose:
+        Validate a cache-geometry value used in bit-shift address arithmetic.
+
+    Inputs:
+        value - Integer block size used for offset-bit arithmetic.
+        name  - Human-readable value name used in the validation error.
+
+    Outputs:
+        No caller-owned data is modified.
+
+    Returns:
+        None when value is a positive power of two; otherwise raises
+        ValueError.
+
+    Rationale:
+        Shifting and masking divide an address exactly only when the relevant
+        sizes are powers of two. Rejecting other values prevents an invalid
+        configuration from producing plausible but incorrect cache results.
+    """
     if value < 1 or value & (value - 1):
         raise ValueError(f"{name} must be a positive power of two")
 
 
 def count_sets(cache_size, ways, block_size=BLOCK_SIZE):
     """
-    Return the number of sets in a cache.
+    Purpose:
+        Calculate and validate the number of sets in a cache.
 
-    All sizes are in bytes. The handout uses power-of-two configurations,
-    which make the bit-shift address split exact. Rejecting other values
-    prevents a silently misleading configuration. There must also be at
-    least as many cache lines as ways.
+    Inputs:
+        cache_size - Total cache capacity in bytes.
+        ways       - Number of cache lines competing within each set.
+        block_size - Number of bytes stored in each cache line.
+
+    Outputs:
+        No cache state is created or modified.
+
+    Returns:
+        The integer number of sets.
+
+    Rationale:
+        Capacity is divided first into equally sized blocks and then into
+        groups containing ways blocks. The capacity must hold a whole number
+        of blocks, and the block count must be divisible by the way count with
+        at least one block per way. These conditions exclude incomplete or
+        impossible sets before simulation.
+
+        Only the block size must be a power of two. Capacity, associativity,
+        and set count may be any positive integers satisfying divisibility.
+        For 64-byte blocks, 96 KB / 3 ways gives 512 sets, 48 KB / 6 ways
+        gives 128 sets, and 192 KB / 12 ways gives 256 sets. A 48 KB,
+        8-way cache has 96 sets and is also valid.
     """
-    require_power_of_two(cache_size, "cache size")
-    require_power_of_two(ways, "ways")
     require_power_of_two(block_size, "block size")
+    if cache_size < 1 or ways < 1:
+        raise ValueError("cache size and ways must be positive")
+    if cache_size % block_size != 0:
+        raise ValueError("cache size must be a multiple of block size")
 
     num_blocks = cache_size // block_size
     if num_blocks < ways or num_blocks % ways != 0:
         raise ValueError("cache size and ways don't fit together")
+
     return num_blocks // ways
 
 
 def split_address(address, num_sets, block_size=BLOCK_SIZE):
     """
-    Return (set_index, tag) for a memory address.
+    Purpose:
+        Extract the set index and tag from a byte-addressable memory address.
 
-    The low log2(block_size) bits are the block offset. They are discarded
-    because every byte in a block shares one cache line. The next
-    log2(num_sets) bits select the set; all remaining high bits form the tag.
+    Inputs:
+        address    - Nonnegative integer memory address from a valid trace.
+        num_sets   - Number of sets in the configured cache.
+        block_size - Number of bytes in each cache block.
 
-    Example with 1024 sets, 64-byte blocks, address 0x10040 (= 65600):
-        set_index = (65600 >> 6) & 1023 = 1
-        tag       = 65600 >> (6 + 10)   = 1
+    Outputs:
+        No cache state is modified.
+
+    Returns:
+        A (set_index, tag) tuple. The block offset is intentionally omitted
+        because all offsets within one block share the same cache line.
+
+    Address partition:
+        First remove the byte offset: block = address // block_size.
+        Then set_index = block % num_sets and tag = block // num_sets.
+        This works for any positive set count, including 96 sets. For powers
+        of two it equals the usual shifts and masks: 64-byte blocks discard
+        six low bits, and 1024 sets use the next ten bits as their index.
+
+    Example:
+        Address 0x10040 (65600), 1024 sets, and 64-byte blocks gives block
+        1025, set 1, and tag 1. With 96 sets, block 96 instead wraps to set
+        0 with tag 1. No fractional index-bit width is needed.
+
+    Notes:
+        This standalone helper validates its inputs for direct callers.
+        Cache.access() uses geometry prepared once during construction,
+        rather than repeating validation and bit-width calculations.
     """
-    require_power_of_two(num_sets, "number of sets")
     require_power_of_two(block_size, "block size")
-
-    offset_bits = block_size.bit_length() - 1
-    index_bits = num_sets.bit_length() - 1
-    set_index = (address >> offset_bits) & (num_sets - 1)
-    tag = address >> (offset_bits + index_bits)
+    if num_sets < 1:
+        raise ValueError("number of sets must be positive")
+    if address < 0:
+        raise ValueError("memory address must be nonnegative")
+    tag, set_index = divmod(address // block_size, num_sets)
     return set_index, tag
 
 
 class Cache:
-    """A set-associative cache with true LRU replacement and write-back."""
+    """
+    A set-associative cache with LRU or FIFO replacement and write-back updates.
 
-    def __init__(self, cache_size, ways, block_size=BLOCK_SIZE):
-        """Build an empty cache; all sizes are bytes and default blocks are 64 B."""
+    Each OrderedDict key is a tag and each value is its dirty bit. The first
+    item is the next eviction candidate and the last item is the newest entry:
+    least to most recently used under LRU, oldest to newest arrival under
+    FIFO. Counters record hits, misses, and dirty evictions throughout the
+    trace.
+    """
+
+    def __init__(self, cache_size, ways, block_size=BLOCK_SIZE, policy="LRU"):
+        """
+        Purpose:
+            Construct an empty cache with validated geometry and zero counters.
+
+        Inputs:
+            cache_size - Total capacity in bytes.
+            ways       - Lines per set; one means direct-mapped.
+            block_size - Bytes per line, defaulting to 64.
+            policy     - "LRU" (default) or "FIFO" replacement.
+
+        Outputs:
+            Initializes one empty OrderedDict per set and three counters.
+            Raises ValueError for an unsupported policy or invalid geometry.
+        """
+        if policy not in POLICIES:
+            raise ValueError(f"policy must be one of {', '.join(POLICIES)}")
+        self.policy = policy
         self.ways = ways
         self.block_size = block_size
         self.num_sets = count_sets(cache_size, ways, block_size)
 
-        # One OrderedDict per set: keys are tags, values are dirty bits.
-        # OrderedDict gives true LRU with O(1) lookup, move-to-newest and
-        # pop-oldest, using only the standard library. Order is kept so the
-        # first item is least recently used and the last is most recent.
-        # Each set has its own order because only lines in the selected set
-        # compete for replacement; activity in other sets cannot change it.
+        # Section: Prepare constant address arithmetic once per cache
+        # A power-of-two block size allows the offset to be removed by a shift.
+        # Power-of-two set counts also allow an index mask and tag shift.
+        # Other set counts use quotient/remainder instead of an invalid mask.
+        self.offset_bits = block_size.bit_length() - 1
+        self.index_bits = (self.num_sets.bit_length() - 1
+                           if self.num_sets & (self.num_sets - 1) == 0 else None)
+        self.set_mask = self.num_sets - 1
+
+        # Section: Allocate independent replacement state for every set
+        # OrderedDict provides constant-time lookup, promotion, and removal of
+        # the oldest entry. Only tags in the selected set compete for eviction.
         self.sets = [OrderedDict() for _ in range(self.num_sets)]
 
         self.hits = 0
         self.misses = 0
-        self.writebacks = 0   # dirty blocks written back to memory on eviction
+        self.writebacks = 0
 
     def access(self, address, op="R"):
         """
-        Simulate one memory access.
+        Purpose:
+            Simulate one read or write and update contents, recency, and counts.
 
-        op is 'R' (read) or 'W' (write). A write marks the block dirty on
-        either a hit or a miss. A read never sets or clears the dirty bit.
-        Returns True on a hit and False on a miss, and updates the
-        hit/miss/write-back counters.
+        Inputs:
+            address - Integer memory address being accessed.
+            op      - "R" for a read or "W" for a write. The default "R"
+                      makes a direct Cache.access(address) call a read when
+                      no operation is supplied. Trace processing normally
+                      passes the parsed operation explicitly, so the default
+                      does not replace or bypass trace validation.
+
+        Outputs:
+            Updates hit/miss totals, set contents, replacement order, dirty state,
+            and the dirty-eviction count.
+
+        Returns:
+            True for a hit and False for a miss.
+
+        Dirty-state transition:
+            A write hit or write allocation sets the incoming/resident bit.
+            A read preserves the bit exactly as it was. When eviction selects
+            a dirty victim, its pending memory update is counted once and the
+            victim is removed. That write-back makes the evicted block's
+            memory copy current; no dirty entry remains in the cache. The
+            incoming block receives a new bit based only on its own operation.
         """
-        set_index, tag = split_address(address, self.num_sets, self.block_size)
-        s = self.sets[set_index]
+        # Negative direct calls are errors; trace negatives are rejected by
+        # parse_line() first, so both trace loops classify them as malformed.
+        if address < 0:
+            raise ValueError("memory address must be nonnegative")
+        block = address >> self.offset_bits
+        if self.index_bits is None:
+            tag, set_index = divmod(block, self.num_sets)
+        else:
+            set_index = block & self.set_mask
+            tag = block >> self.index_bits
+        selected_set = self.sets[set_index]
         is_write = (op == "W")
 
-        if tag in s:
+        if tag in selected_set:
             self.hits += 1
-            # Reads and writes both count as a "use" for LRU purposes.
-            # Without promotion on every hit, this would behave like FIFO.
-            s.move_to_end(tag)
+
+            # Section: Apply the replacement policy's hit rule
+            # LRU records every read or write hit as the newest use. FIFO
+            # keeps each tag at its arrival position, so eviction order
+            # depends only on when blocks entered the set.
+            if self.policy == "LRU":
+                selected_set.move_to_end(tag)
             if is_write:
-                # Only a write sets dirty. A read deliberately leaves the bit
-                # unchanged: clean stays clean, and dirty still needs write-back.
-                s[tag] = True
+                # A read deliberately leaves both clean and dirty states
+                # unchanged, while any write establishes a pending update.
+                # Assigning to an existing OrderedDict key keeps its position.
+                selected_set[tag] = True
             return True
 
         self.misses += 1
-        if len(s) >= self.ways:
-            # last=False pops the oldest entry, which is the LRU victim.
-            _, was_dirty = s.popitem(last=False)
+        if len(selected_set) >= self.ways:
+            # Section: Evict only the first entry in the selected set
+            # That entry is least recently used under LRU and oldest under FIFO.
+            _, was_dirty = selected_set.popitem(last=False)
             if was_dirty:
-                # The deferred memory update happens only at eviction.
-                # Count the victim once, regardless of its number of writes;
-                # other dirty lines stay cached and do not count (REQ-015).
+                # The deferred memory update occurs at dirty eviction. Repeated
+                # writes to that resident block still produce only this event.
                 self.writebacks += 1
-        # Write-allocate: write misses also load the block. Confirmed by
-        # matching the handout's reference miss rates for ls and gcc.
-        # W inserts a dirty block; R inserts a clean one. This fresh dirty
-        # bit belongs to the incoming block, never to the evicted victim.
-        # A new key is appended at the most-recent end because loading the
-        # block serves the current access, which is its first use (REQ-014).
-        s[tag] = is_write
+
+        # Section: Allocate the incoming block at the most-recent position
+        # Write misses use write allocation and arrive dirty; read misses
+        # arrive clean. The victim's state is never copied to this new tag.
+        selected_set[tag] = is_write
         return False
 
     def miss_rate(self):
-        """Return misses / valid accesses as a fraction, not a percentage.
+        """
+        Purpose:
+            Calculate the unrounded fraction of valid accesses that missed.
 
-        Every simulated access is either a hit or a miss, so their sum is
-        the denominator (REQ-016). Skipped trace lines and write-backs are
-        not extra accesses. Only the command-line output multiplies by 100
-        and rounds; keeping the fraction unrounded preserves experiment
-        precision. With no accesses, retain the existing 0.0 convention to
-        avoid dividing by zero; the mathematical ratio would be undefined.
+        Inputs:
+            Uses the cache's current hit and miss counters.
+
+        Outputs:
+            No cache state is modified.
+
+        Returns:
+            misses / (hits + misses), or 0.0 when no valid access occurred.
+
+        Rationale:
+            Skipped trace lines and write-back events are not memory accesses
+            in the trace and therefore do not enter the denominator. Formatting
+            as a percentage occurs only at an output boundary, preserving full
+            precision for experiments. The zero-access convention avoids
+            division by zero; the mathematical ratio 0/0 would be undefined.
         """
         total = self.hits + self.misses
         return 0.0 if total == 0 else self.misses / total

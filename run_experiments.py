@@ -1,30 +1,43 @@
-"""Run the required cache sensitivity sweeps and write exact results to CSV.
+"""
+run_experiments.py
 
-Python 3 standard library only (REQ-001). This experiment entry point is
-separate from cache_sim.py and run_sim.sh, so its summaries and CSV output
-cannot add text to the simulator's required one-line stdout (REQ-019).
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Automates cache sensitivity analysis and writes exact measurements to a CSV
+file. This experiment command is separate from cache_sim.py and run_sim.sh, so
+its summaries and tabular output cannot add text to the simulator's required
+one-line standard output. Only Python 3 standard-library modules are used.
 
 Default command:
     python3 run_experiments.py
 
-Defaults: ls.trace.txt and gcc.trace.txt beside this script, writing
-experiment_results.csv beside this script. Select other inputs or an output:
+The default traces are ls.trace.txt and gcc.trace.txt beside this script, and
+the default destination is experiment_results.csv beside this script. Other
+inputs and destinations can be selected explicitly:
     python3 run_experiments.py --trace TRACE [--trace TRACE ...] [--output CSV]
 
-REQ-028 uses one-factor-at-a-time sensitivity analysis, not the optional
-270-run Cartesian grid. Two values stay at the 32 KB, 8-way, 64-byte baseline
-while the third varies:
+The design varies one factor at a time around a 32 KB, 8-way, 64-byte, LRU
+baseline:
 
-* cache size: 1, 4, 16, 32, 64, 256, 1024 and 8192 KB (1 MB and 8 MB),
-  plus 32768 KB (32 MB);
-* ways: 1, 2, 4, 8, 16 and fully associative (all 512 lines at baseline);
-* block size: 16, 32, 64, 128 and 256 bytes.
+* cache size: 1, 4, 16, 32, 64, 256, 1024, 8192, and 32768 KB;
+* associativity: 1, 2, 4, 8, 16, and fully associative (all 512 baseline lines);
+* block size: 16, 32, 64, 128, and 256 bytes;
+* replacement policy: LRU and FIFO at each of the six associativity values.
 
-The baseline intentionally appears once in each sweep, giving 20 rows per
-trace. A `sweep` column distinguishes those repeated baseline measurements.
-Every trace is read once for all 20 configurations. Exact counts come directly
-from each Cache, never from parsing the simulator's rounded output. Invalid
-custom combinations are retained as skipped rows rather than silently dropped.
+The first three sweeps use LRU. The replacement-policy sweep pairs LRU and
+FIFO at every associativity so the policy effect can be read across ways; its
+direct-mapped pair should match because a one-line set leaves one possible
+victim. The baseline appears once in each sweep, producing 32 rows per trace.
+A sweep column distinguishes the four baseline measurements. Each trace is read once
+and every valid access is sent to all valid cache objects in trace order.
+Exact integer counts and unrounded rates come directly from those objects,
+not from parsing the simulator's formatted output. Impossible custom cache
+geometries remain visible as skipped rows with explanatory reasons.
 """
 
 import argparse
@@ -33,7 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 
-from cache import Cache
+from cache import POLICIES, Cache
 from trace_parser import parse_line
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -58,28 +71,34 @@ CSV_FIELDS = (
 
 @dataclass(frozen=True)
 class Configuration:
-    """One resolved cache configuration; full associativity is numeric here."""
+    """One fully resolved cache geometry and its sensitivity-sweep label."""
 
     sweep: str
     size_kb: int
     ways: int
     block_size: int
     associativity: str
+    policy: str = "LRU"
 
 
 def sensitivity_configurations():
-    """Return the exact 20 baseline-held configurations required by REQ-028."""
+    """
+    Purpose:
+        Construct the 32 configurations used by the one-factor-at-a-time study.
+
+    Returns:
+        Nine cache-size rows, six associativity rows, five block-size rows,
+        and twelve replacement-policy rows (LRU and FIFO at six
+        associativities). Parameters not under study remain at the declared
+        baseline.
+    """
     configurations = []
     for size_kb in SIZE_KB_SWEEP:
         configurations.append(Configuration(
             "cache_size", size_kb, BASELINE_WAYS, BASELINE_BLOCK_SIZE,
             f"{BASELINE_WAYS}-way"))
     for ways in WAYS_SWEEP:
-        # Fully associative means one set containing every cache line. Resolving
-        # it to a number lets the unchanged Cache constructor validate it.
-        resolved_ways = (BASELINE_SIZE_KB * 1024 // BASELINE_BLOCK_SIZE
-                         if ways == "full" else ways)
-        label = "fully associative" if ways == "full" else f"{ways}-way"
+        resolved_ways, label = resolve_ways(ways)
         configurations.append(Configuration(
             "associativity", BASELINE_SIZE_KB, resolved_ways,
             BASELINE_BLOCK_SIZE, label))
@@ -87,12 +106,38 @@ def sensitivity_configurations():
         configurations.append(Configuration(
             "block_size", BASELINE_SIZE_KB, BASELINE_WAYS, block_size,
             f"{BASELINE_WAYS}-way"))
+    for ways in WAYS_SWEEP:
+        resolved_ways, label = resolve_ways(ways)
+        for policy in POLICIES:
+            configurations.append(Configuration(
+                "replacement_policy", BASELINE_SIZE_KB, resolved_ways,
+                BASELINE_BLOCK_SIZE, label, policy))
     return configurations
+
+
+def resolve_ways(ways):
+    """
+    Purpose:
+        Convert an associativity sweep value into a way count and a label.
+
+    Returns:
+        A (ways, label) tuple. A fully associative cache has one set
+        containing every cache line, so "full" resolves to all 512 baseline
+        lines and Cache validates it with the same geometry rules used for
+        every other configuration.
+    """
+    if ways == "full":
+        return BASELINE_SIZE_KB * 1024 // BASELINE_BLOCK_SIZE, "fully associative"
+    return ways, f"{ways}-way"
 
 
 def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
                batch_size, skip_reason=""):
-    """Build one reproducible CSV row from exact in-memory counters."""
+    """
+    Purpose:
+        Convert one completed or invalid configuration into a reproducible CSV
+        record containing settings, exact counters, status, and timing scope.
+    """
     valid = cache is not None
     return {
         "trace_file": trace_path.name,
@@ -102,20 +147,20 @@ def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
         "ways": configuration.ways,
         "associativity": configuration.associativity,
         "block_size_bytes": configuration.block_size,
-        "replacement_policy": "LRU",
+        "replacement_policy": configuration.policy,
         "write_policy": "write-back, write-allocate",
         "status": "ok" if valid else "skipped_invalid",
         "accesses": cache.hits + cache.misses if valid else "",
         "hits": cache.hits if valid else "",
         "misses": cache.misses if valid else "",
-        # repr preserves the full double-precision value; exact integer counts
-        # remain authoritative and the graded two-decimal rendering is not used.
+        # repr preserves the available double-precision value. Exact integer
+        # counts remain authoritative instead of a two-decimal rendering.
         "miss_rate_percent": repr(cache.miss_rate() * 100) if valid else "",
         "writebacks": cache.writebacks if valid else "",
         "skipped_lines": skipped_lines,
         "run_seconds": f"{elapsed:.6f}",
-        # Reading once for many caches means per-configuration process timing is
-        # not available. Label the shared batch interval instead of inventing it.
+        # One trace read serves many caches, so the measured interval belongs
+        # to the whole batch rather than to an individual configuration.
         "timing_scope": f"one trace across {batch_size} configurations",
         "batch_configurations": batch_size,
         "skip_reason": skip_reason,
@@ -123,7 +168,15 @@ def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
 
 
 def run_trace_batch(trace_path, configurations):
-    """Read one trace once and simulate every valid configuration in lockstep."""
+    """
+    Purpose:
+        Read one trace once and simulate every valid configuration in lockstep.
+
+    Returns:
+        One result dictionary per requested configuration. Constructor
+        ValueError marks impossible geometry as skipped; parsing, file, and
+        cache-access failures outside that boundary remain visible.
+    """
     trace_path = Path(trace_path)
     configurations = list(configurations)
     started = perf_counter()
@@ -134,10 +187,9 @@ def run_trace_batch(trace_path, configurations):
             caches[configuration] = Cache(
                 configuration.size_kb * 1024,
                 configuration.ways,
-                configuration.block_size)
+                configuration.block_size,
+                policy=configuration.policy)
         except ValueError as error:
-            # Construction errors identify impossible geometry. Errors during
-            # actual parsing/simulation still propagate rather than being hidden.
             invalid[configuration] = str(error)
 
     skipped_lines = 0
@@ -148,8 +200,8 @@ def run_trace_batch(trace_path, configurations):
             except (ValueError, IndexError):
                 skipped_lines += 1
                 continue
-            # Cache access is deliberately outside the parser catch, matching
-            # run_trace(): a programming bug must not become a skipped entry.
+            # Cache access is outside the parser exception boundary so a cache
+            # defect cannot be reclassified as an invalid trace record.
             for cache in caches.values():
                 cache.access(address, op)
 
@@ -161,7 +213,11 @@ def run_trace_batch(trace_path, configurations):
 
 
 def write_csv(rows, output_path):
-    """Write all experiment rows without changing any simulator output file."""
+    """
+    Purpose:
+        Write the complete experiment table with a stable column order.
+        This operation does not modify the simulator's standard output.
+    """
     with Path(output_path).open("w", encoding="utf-8", newline="") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=CSV_FIELDS)
         writer.writeheader()
@@ -169,10 +225,16 @@ def write_csv(rows, output_path):
 
 
 def main(argv=None):
-    """Run all selected traces through the full sensitivity design."""
+    """
+    Purpose:
+        Run all selected traces through the sensitivity design and save CSV.
+
+    Outputs:
+        Prints one completion line per trace and one CSV destination summary.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", action="append", type=Path,
-                        help="real trace path; repeat for multiple traces")
+                        help="trace path; repeat for multiple traces")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="CSV destination (default: beside this script)")
     args = parser.parse_args(argv)

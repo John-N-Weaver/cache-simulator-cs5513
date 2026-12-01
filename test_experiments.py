@@ -1,8 +1,24 @@
-"""Focused REQ-028/029 tests using tiny hand-counted traces.
+"""
+test_experiments.py
 
-The real ls/gcc measurements remain separate experiment runs. These tests prove
-the exact sweep values, baseline holding, invalid-row handling, one-pass cache
-counting, CSV reproducibility and isolation of the graded one-line output.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Tests run_experiments.py with small traces whose results are calculated before
+execution. The suite verifies every cache-size, associativity, block-size, and
+replacement-policy sweep value; fixed baseline parameters; fully associative resolution; repeated
+baseline rows; invalid-geometry reporting; one-pass simulation; exact counters;
+CSV reproducibility; and isolation of cache_sim.py's one-line stdout.
+
+These fixtures verify experiment automation and data formatting. They do not
+replace the separate ls.trace.txt and gcc.trace.txt measurement runs used for
+performance findings.
+
+Run with: python3 test_experiments.py -v
 """
 
 import csv
@@ -37,14 +53,31 @@ class TestSensitivityDesign(unittest.TestCase):
         self.assertEqual([c.block_size for c in rows], [16, 32, 64, 128, 256])
         self.assertTrue(all(c.size_kb == 32 and c.ways == 8 for c in rows))
 
-    def test_twenty_rows_include_one_baseline_per_sweep(self):
-        rows = experiments.sensitivity_configurations()
+    def test_policy_sweep_pairs_lru_and_fifo_at_every_associativity(self):
+        rows = [c for c in experiments.sensitivity_configurations()
+                if c.sweep == "replacement_policy"]
+        self.assertEqual([(c.ways, c.policy) for c in rows],
+                         [(1, "LRU"), (1, "FIFO"), (2, "LRU"), (2, "FIFO"),
+                          (4, "LRU"), (4, "FIFO"), (8, "LRU"), (8, "FIFO"),
+                          (16, "LRU"), (16, "FIFO"), (512, "LRU"), (512, "FIFO")])
+        self.assertTrue(all(c.size_kb == 32 and c.block_size == 64 for c in rows))
+
+    def test_other_sweeps_use_lru(self):
+        rows = [c for c in experiments.sensitivity_configurations()
+                if c.sweep != "replacement_policy"]
         self.assertEqual(len(rows), 20)
+        self.assertTrue(all(c.policy == "LRU" for c in rows))
+
+    def test_thirty_two_rows_include_one_baseline_per_sweep(self):
+        rows = experiments.sensitivity_configurations()
+        self.assertEqual(len(rows), 32)
         baseline = [c for c in rows
-                    if c.size_kb == 32 and c.ways == 8 and c.block_size == 64]
-        self.assertEqual(len(baseline), 3)
+                    if c.size_kb == 32 and c.ways == 8 and c.block_size == 64
+                    and c.policy == "LRU"]
+        self.assertEqual(len(baseline), 4)
         self.assertEqual({c.sweep for c in baseline},
-                         {"cache_size", "associativity", "block_size"})
+                         {"cache_size", "associativity", "block_size",
+                          "replacement_policy"})
 
     def test_default_selection_is_two_real_partial_traces(self):
         self.assertEqual([path.name for path in experiments.DEFAULT_TRACES],
@@ -88,6 +121,54 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertEqual(rows[0]["miss_rate_percent"], repr(2 / 3 * 100))
         self.assertEqual(rows[1]["miss_rate_percent"], repr(1 / 3 * 100))
 
+    def test_negative_addresses_are_skipped_in_every_policy_row(self):
+        """The batch and simulator must agree on accesses and malformed lines."""
+        configurations = [experiments.Configuration('custom', 1, 16, 64,
+                          '16-way', policy) for policy in ('LRU', 'FIFO')]
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / 'negative.trace.txt'
+            trace.write_text('PC W 0x0\nPC R -0x40\nPC W -1\nPC R 0x0\n')
+            rows = experiments.run_trace_batch(trace, configurations)
+        self.assertEqual([(r['accesses'], r['hits'], r['misses'],
+                           r['skipped_lines'], r['writebacks']) for r in rows],
+                         [(2, 1, 1, 2, 0), (2, 1, 1, 2, 0)])
+        self.assertEqual([r['miss_rate_percent'] for r in rows], ['50.0', '50.0'])
+
+    def test_custom_requested_geometries_produce_valid_rows(self):
+        """Each requested complete-set geometry must run, not be marked skipped."""
+        configurations = [experiments.Configuration('custom', kb, ways, 64,
+                          f'{ways}-way') for kb, ways in ((96, 3), (48, 6),
+                                                        (192, 12), (48, 8))]
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / 'geometry.trace.txt'
+            trace.write_text('PC R 0x0\nPC R 0x0\n')
+            rows = experiments.run_trace_batch(trace, configurations)
+        self.assertEqual([r['status'] for r in rows], ['ok'] * 4)
+        self.assertEqual([(r['accesses'], r['hits'], r['misses']) for r in rows],
+                         [(2, 1, 1)] * 4)
+
+    def test_policy_rows_record_policy_and_differ_on_reuse(self):
+        # 1 KB, 16-way, 64 B blocks: one set with 16 lines. Blocks 0-15 fill
+        # it, block 0 hits, block 16 misses, and block 0 is read again.
+        # LRU: the hit protects block 0, block 16 evicts block 1, and the
+        # final read hits (2 hits, 17 misses).
+        # FIFO: block 16 evicts block 0, so the final read misses
+        # (1 hit, 18 misses).
+        configurations = [
+            experiments.Configuration("test", 1, 16, 64, "16-way", "LRU"),
+            experiments.Configuration("test", 1, 16, 64, "16-way", "FIFO"),
+        ]
+        blocks = [*range(16), 0, 16, 0]
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "policy.trace.txt"
+            trace.write_text("".join(f"0x1: R 0x{b * 64:x}\n" for b in blocks),
+                             encoding="utf-8")
+            rows = experiments.run_trace_batch(trace, configurations)
+        self.assertEqual([row["replacement_policy"] for row in rows],
+                         ["LRU", "FIFO"])
+        self.assertEqual([(row["hits"], row["misses"]) for row in rows],
+                         [(2, 17), (1, 18)])
+
     def test_csv_round_trip_keeps_exact_settings_counts_and_timing_scope(self):
         configuration = experiments.Configuration("test", 1, 1, 64, "1-way")
         with tempfile.TemporaryDirectory() as folder:
@@ -107,7 +188,7 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertEqual(saved[0]["timing_scope"],
                          "one trace across 1 configurations")
 
-    def test_one_cli_command_runs_all_twenty_rows_and_writes_csv(self):
+    def test_one_cli_command_runs_all_thirty_two_rows_and_writes_csv(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "short.trace.txt"
             output = Path(folder) / "results.csv"
@@ -121,11 +202,11 @@ class TestExperimentExecution(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with output.open(newline="", encoding="utf-8") as stream:
                 rows = list(csv.DictReader(stream))
-        self.assertEqual(len(rows), 20)
-        self.assertIn("Wrote 20 rows", result.stdout)
+        self.assertEqual(len(rows), 32)
+        self.assertIn("Wrote 32 rows", result.stdout)
         self.assertTrue(all(row["accesses"] == "3" for row in rows))
 
-    def test_graded_simulator_stdout_is_still_exactly_one_line(self):
+    def test_default_simulator_stdout_is_still_exactly_one_line(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "short.trace.txt"
             trace.write_text("0x1: R 0x00\n0x2: R 0x00\n0x3: W 0x40\n",

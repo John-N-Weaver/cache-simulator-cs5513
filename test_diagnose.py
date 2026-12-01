@@ -1,8 +1,26 @@
-"""Checks for diagnose_trace.py using hand-counted traces.
+"""
+test_diagnose.py
 
-The diagnostic must report the same counts the simulator produces, and it
-must not disturb the graded one-line output. Both are tested here against
-traces whose hits, misses and skipped lines are known by hand.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Nov 29, 2026
+
+Tests diagnose_trace.py, the standalone diagnostic utility that explains the
+measurements behind a miss rate. The diagnostic report must reproduce the same
+valid-access, hit, miss, skipped-line, and write-back counts as the simulator
+while leaving cache_sim.py's one-line standard output unchanged.
+
+Expected results are calculated independently from a five-line fixture before
+running the code. Three valid accesses to a one-line cache produce miss, hit,
+and write miss. Two malformed records must be counted as skips rather than
+accesses. Additional tests inspect unrounded and alternative-denominator rates,
+neighboring miss counts, reference rounding boundaries, command-line reporting,
+missing-file propagation, and exact simulator stdout.
+
+Run with: python3 test_diagnose.py -v
 """
 
 import io
@@ -85,7 +103,7 @@ class TestDiagnoseTrace(unittest.TestCase):
         self.assertIn("Result: MATCH", text)
 
     def test_real_cli_output_stays_one_line(self):
-        """The diagnostic must not change what the grader sees."""
+        """The diagnostic must not change the simulator's user-facing stdout."""
         with tempfile.TemporaryDirectory() as folder:
             trace = self.write_trace(folder)
             result = subprocess.run(

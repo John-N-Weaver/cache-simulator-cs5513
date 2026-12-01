@@ -1,49 +1,77 @@
 """
-trace_parser.py - turns one line of a memory trace into usable data.
+trace_parser.py
 
-A good trace line looks like this:
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Converts one textual memory-trace record into an operation and an integer
+memory address. The expected record layout is:
 
     0x7f53a8cb3c23: W 0x7fffa80977a8
     ^^^^^^^^^^^^^^^ ^ ^^^^^^^^^^^^^^
-    PC (ignored)    | memory address (the one we simulate)
+    PC field        | data memory address
                     R = read, W = write
 
-parse_line() performs exactly the three checks in REQ-007: the line has
-three fields, the operation is R or W, and the memory address is valid
-hexadecimal. REQ-027 confirmed this choice against every Table 1 trace.
-The PC is not validated because it is never used for cache lookup or
-placement. Strict PC validation rejected one additional bw_mem record but
-changed no hit/miss count or printed reference rate, so extra rejection has
-no calibration benefit and could discard an otherwise usable access.
+The program-counter field is retained only as the first whitespace-delimited
+field; it is not interpreted because instruction location does not determine
+data-cache placement. The third field supplies the address used by the cache.
 
-A malformed line raises ValueError. cache_sim.run_trace() catches that
-error, counts the skipped line, and continues with the next line.
+Validation requires exactly three fields, an operation of R or W, and a
+nonnegative memory address that Python can parse as hexadecimal. A malformed
+record raises ValueError. cache_sim.run_trace() catches parsing ValueError or IndexError,
+increments its skipped-line count, and continues with the next record. The
+unused PC is deliberately not subjected to additional validation, avoiding
+rejection of an otherwise usable data access.
 """
 
 
 def parse_line(line):
     """
-    Return (op, address), for example ('R', 64), for one trace line.
+    Purpose:
+        Parse and validate one memory-trace record.
 
-    op is 'R' or 'W' and address is an integer. Raise ValueError if the
-    line does not have exactly three fields, the operation is not R or W,
-    or the memory address cannot be converted from hexadecimal.
+    Inputs:
+        line - Text containing a PC field, an R/W field, and a hexadecimal
+               data-address field.
+
+    Outputs:
+        No file or cache state is modified.
+
+    Returns:
+        An (op, address) tuple such as ("R", 64).
+
+    Errors:
+        Raises ValueError when the field count is not three, the operation is
+        not R or W, or the address is not nonnegative hexadecimal.
+
+    Rationale:
+        No-argument split() handles repeated spaces, tabs, and the trailing
+        newline uniformly. Accepting hexadecimal with or without a 0x prefix
+        supports both formats present in the supplied trace files.
     """
-    # No-argument split() tolerates tabs, repeated spaces and the trailing
-    # newline, so harmless spacing differences don't reject a good line.
     parts = line.split()
 
-    # Exactly three fields rejects fragments and two lines glued together.
     if len(parts) != 3:
         raise ValueError("trace line must contain exactly three fields")
 
     _, op, address_text = parts
 
-    # Reject unknown operations rather than silently treating them as reads.
+    # Section: Reject unsupported operations explicitly
+    # Treating an unknown operation as a read would change both hit/miss
+    # behavior and dirty-block accounting without notifying the user.
     if op not in ("R", "W"):
         raise ValueError("trace operation must be R or W")
 
-    # int(..., 16) accepts hexadecimal with or without "0x". The latter is
-    # needed because the 4MB_4B and 32MB_4B traces omit the prefix. A bad
-    # address naturally raises ValueError for run_trace() to catch.
-    return op, int(address_text, 16)
+    # Section: Convert only the data-address field
+    # Base 16 accepts both prefixed and unprefixed hexadecimal. Conversion
+    # errors propagate to run_trace(), which classifies the line as malformed.
+    address = int(address_text, 16)
+    # Python accepts signed hexadecimal, but negative memory addresses are
+    # malformed records. Raise here so both trace loops count and skip them.
+    if address < 0:
+        raise ValueError("memory address must be nonnegative")
+    return op, address

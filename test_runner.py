@@ -1,7 +1,21 @@
-"""Protect timing/count logging without running or modifying the grader entry.
+"""
+test_runner.py
 
-Run with python3 run_tests.py test_runner. Tiny synthetic suites and isolated
-temporary logs keep these checks independent of earlier change-log contents.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
+
+Verifies run_tests.py without invoking or modifying cache_sim.py or run_sim.sh.
+The tests use small synthetic unittest suites and isolated temporary logs to
+check measured intervals, actual test counts, append-only history, failure and
+error statuses, visible skips, empty-suite rejection, and log-write failures.
+One subprocess check also exercises the command-line interface (CLI), the
+text-based mechanism for selecting test modules and a log path.
+
+Run with: python3 run_tests.py test_runner
 """
 
 import io
@@ -73,7 +87,13 @@ class TestTimedRunner(unittest.TestCase):
                               text if kind == "fail" else text.lower())
 
     def test_skips_are_not_hidden(self):
-        """Missing Bash must remain distinguishable from full verification."""
+        """Record a skipped test distinctly from complete verification.
+
+        The wrapper suite requires the Bash executable identified by
+        shutil.which("bash"). When that executable is unavailable, its tests
+        are skipped. The timed runner must preserve that distinction rather
+        than reporting the same unqualified result as a fully executed suite.
+        """
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "log.md"
             with patch.object(run_tests.unittest.defaultTestLoader,
@@ -101,7 +121,12 @@ class TestTimedRunner(unittest.TestCase):
                 run_tests.run_tests(["sample"], stream=io.StringIO())
 
     def test_cli_runs_real_parser_tests_from_another_folder(self):
-        """Exercise real CLI selection, test loading and a spaced log path."""
+        """Exercise the command-line interface from a different directory.
+
+        The subprocess selects test_parser by name and supplies a log path
+        containing spaces. This verifies argument parsing, module loading,
+        path handling, execution, and persistence through the actual CLI.
+        """
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "timing log.md"
             script = Path(__file__).resolve().with_name("run_tests.py")
@@ -111,7 +136,7 @@ class TestTimedRunner(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             text = log.read_text(encoding="utf-8")
-            self.assertIn("- Tests run: 4\n", text)
+            self.assertIn("- Tests run: 6\n", text)
             self.assertIn("- Result: PASS\n", text)
 
 

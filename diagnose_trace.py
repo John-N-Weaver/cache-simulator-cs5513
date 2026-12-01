@@ -1,22 +1,32 @@
-"""diagnose_trace.py - report the exact counts behind a cache miss rate.
+"""
+diagnose_trace.py
 
-Python 3 standard library only. This is a diagnostic companion to the
-simulator, not a grading path. It imports the unchanged trace parser, the
-run_trace() loop and Cache, so every number here comes from the same code
-the grader runs, while run_sim.sh and cache_sim.py stay byte-for-byte
-identical.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Nov 29, 2026
 
-Why this exists: Table 1 asks for two-decimal rates, and a 0.01-percentage
-difference is usually one access out of tens of thousands, or a denominator
-choice (do skipped lines count?). Printing raw counts, the unrounded rate and
-the rounding boundary shows which case it is instead of guessing.
+Reports the exact measurements behind a cache miss rate for one trace. This
+diagnostic uses the unchanged trace parser, run_trace() processing loop, and
+Cache implementation, ensuring that its counts come from the same simulation
+logic as cache_sim.py. It does not modify the simulator or its one-line output.
+
+The report supports investigation of small differences between an observed
+rate and a provided reference example. It displays valid accesses, hits,
+misses, skipped records, dirty-eviction write-backs, the unrounded percentage,
+and the simulator's two-decimal rendering. It also calculates the alternative
+rate obtained by counting skipped lines as accesses and shows how one fewer or
+one additional miss would affect the displayed result. These values distinguish
+rounding effects from denominator or trace-interpretation differences.
 
 Usage:
     python3 diagnose_trace.py TRACE_FILE [--size-kb N] [--ways N]
                            [--block-size N] [--expected XX.XX]
 
-Output is a multi-line report on this tool's own stdout. The simulator's
-required single-line stdout is produced only by cache_sim.py.
+The multi-line report belongs to this diagnostic command. cache_sim.py remains
+the program that produces the simulator's required single-line stdout.
 """
 
 import argparse
@@ -25,17 +35,30 @@ import sys
 from cache import BLOCK_SIZE, Cache
 from cache_sim import run_trace
 
-DEFAULT_SIZE_KB = 1024  # same defaults as cache_sim.py, so a bare run matches
+DEFAULT_SIZE_KB = 1024  # Match cache_sim.py when no geometry is supplied.
 DEFAULT_WAYS = 16
 
 
 def summarize(trace_path, size_kb, ways, block_size):
-    """Run the real parser and cache over one trace and return exact counts.
+    """
+    Purpose:
+        Simulate one trace and collect exact counts and alternative rates.
 
-    run_trace() is the same loop the simulator uses, so skipped lines are
-    counted by the same rule. miss_rate() is the same unrounded fraction the
-    simulator prints, which keeps this report honest about what the printed
-    value is rounded from.
+    Inputs:
+        trace_path - Path to the memory trace.
+        size_kb    - Cache capacity in KB.
+        ways       - Number of lines per set.
+        block_size - Bytes per cache block.
+
+    Returns:
+        A dictionary containing hits, misses, valid accesses, skipped lines,
+        write-backs, the unrounded miss percentage, and the percentage obtained
+        by adding skipped records to the denominator.
+
+    Rationale:
+        Reusing run_trace() applies the same parser exception boundary and
+        skip-counting rule as the simulator. No rounded output is parsed to
+        reconstruct these measurements.
     """
     cache = Cache(size_kb * 1024, ways, block_size)
     with open(trace_path) as trace_file:
@@ -49,26 +72,37 @@ def summarize(trace_path, size_kb, ways, block_size):
         "valid": valid,
         "skipped": skipped,
         "writebacks": cache.writebacks,
-        # Unrounded, exactly as cache_sim.py receives it before formatting.
         "rate": cache.miss_rate() * 100,
-        # Alternative denominator: what the rate would be if every skipped
-        # line also counted as an access.
         "rate_with_skipped": (cache.misses / denominator_with_skipped * 100
                               if denominator_with_skipped else 0.0),
     }
 
 
 def render(misses, valid):
-    """Format one miss count the way cache_sim.py formats the real result."""
+    """
+    Purpose:
+        Render a miss count as a two-decimal percentage using the same numeric
+        convention as cache_sim.py, including the zero-access convention.
+    """
     return f"{(misses / valid * 100) if valid else 0.0:.2f}"
 
 
 def build_report(summary, size_kb, ways, block_size, expected=None):
-    """Turn counts into the lines shown to the reader.
+    """
+    Purpose:
+        Convert exact measurements into a readable diagnostic report.
 
-    The neighbour rows answer the question a mismatch really poses: how many
-    accesses is the result from its neighbour, and what would the report say
-    if the denominator were different.
+    Inputs:
+        summary    - Dictionary returned by summarize().
+        size_kb    - Cache capacity used for the simulation.
+        ways       - Associativity used for the simulation.
+        block_size - Block size used for the simulation.
+        expected   - Optional two-decimal reference percentage as text.
+
+    Returns:
+        A multi-line string. Neighboring miss counts reveal sensitivity to a
+        single access, while the optional rounding boundary identifies the
+        midpoint between the expected value and the next displayed hundredth.
     """
     valid = summary["valid"]
     misses = summary["misses"]
@@ -95,14 +129,21 @@ def build_report(summary, size_kb, ways, block_size, expected=None):
 
 
 def main(argv=None):
-    """Read one trace and print its counts; the report never replaces grade output."""
+    """
+    Purpose:
+        Provide the command-line interface for one diagnostic report.
+
+    Returns:
+        Zero after printing the report. File, decoding, and unexpected errors
+        propagate rather than being converted into a successful simulation.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", help="path to a plain-text memory trace file")
     parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB)
     parser.add_argument("--ways", type=int, default=DEFAULT_WAYS)
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE)
     parser.add_argument("--expected", metavar="XX.XX",
-                        help="Table 1 rate to compare against, e.g. 50.24")
+                        help="provided reference rate to compare, for example 50.24")
     args = parser.parse_args(argv)
 
     summary = summarize(args.trace, args.size_kb, args.ways, args.block_size)

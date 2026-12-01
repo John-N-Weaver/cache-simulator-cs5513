@@ -1,19 +1,28 @@
 """
-test_sim.py - unit tests for the trace-processing loop in cache_sim.py.
+test_sim.py
 
-Protects REQ-004, REQ-007, REQ-013, REQ-016, REQ-017, REQ-018, REQ-019,
-REQ-022, and REQ-023:
-  * valid lines reach the cache in order while malformed lines are skipped;
-  * each valid entry causes exactly one access and one hit or miss;
-  * the skipped-line count is returned for debugging but is not an access;
-  * ValueError and IndexError are skipped, while unexpected errors still
-    stop the simulator so programming bugs are not hidden.
-  * miss rate uses valid accesses only, excludes write-backs and skipped
-    lines, and preserves the existing zero-access convention.
-  * all three required corner configurations process real text trace files
-    with exact hand-checked address and hit/miss sequences.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Dec 1, 2026
 
-Run with:  python3 test_sim.py -v
+Unit and integration tests for cache_sim.py. The suite verifies that valid
+records reach the cache exactly once and in trace order, malformed records
+are counted without becoming accesses, and only parser-raised ValueError or
+IndexError is skipped. Unexpected errors continue to propagate so defects
+are not hidden as invalid input.
+
+Additional groups verify valid-access miss-rate arithmetic, the zero-access
+convention, tiny-cache address and replacement sequences, default constructor
+settings, exact two-decimal stdout, optional stderr diagnostics, configurable
+block size, the FIFO replacement option, paths containing spaces, and fatal file/decoding errors. Expected
+outcomes are calculated independently from short input sequences before test
+execution. File-based fixtures exercise actual text iteration and parsing
+rather than substituting precomputed cache results.
+
+Run with: python3 test_sim.py -v
 """
 
 import io
@@ -32,8 +41,13 @@ from cache_sim import main, run_trace
 class TestRunTrace(unittest.TestCase):
     """Line-by-line processing, skip counting, and error boundaries."""
 
-    def test_week_13_lru_example_through_text_trace(self):
-        """REQ-017: verify the lecture example through parsing and the trace loop."""
+    def test_seven_access_lru_sequence_through_text_trace(self):
+        """Verify the seven-access fully associative LRU sequence end to end.
+
+        A, B, C, and D fill one four-way set; E evicts A; B then hits and
+        becomes most recent; F must evict C. The test checks every result
+        and recency order through actual text parsing and run_trace().
+        """
         class RecordingCache(Cache):
             """Observe actual hits and recency without changing replacement logic."""
 
@@ -63,7 +77,7 @@ class TestRunTrace(unittest.TestCase):
         )
         cache = RecordingCache()
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "week13.trace.txt"
+            path = Path(folder) / "lru_sequence.trace.txt"
             path.write_text(text, encoding="utf-8")
             with path.open(encoding="utf-8") as stream:
                 skipped = run_trace(stream, cache)
@@ -77,14 +91,14 @@ class TestRunTrace(unittest.TestCase):
             [0], [0, 1], [0, 1, 2], [0, 1, 2, 3],
             [1, 2, 3, 4], [2, 3, 4, 1], [3, 4, 1, 5],
         ])
-        # Tags 3/4/1/5 mean D/E/B/F, least to most recent. The lecture
-        # states the reverse (F/B/E/D). Both identify C as the final victim.
+        # Tags 3/4/1/5 represent D/E/B/F from least to most recent. Reversing
+        # them gives F/B/E/D from most to least recent; C was the final victim.
         self.assertEqual(list(cache.sets[0]), [3, 4, 1, 5])
         self.assertEqual(cache.num_sets, 1)
         self.assertEqual((cache.hits, cache.misses, cache.writebacks), (1, 6, 0))
 
     def test_each_valid_entry_runs_once_in_trace_order(self):
-        """REQ-013: record real accesses, not just the final miss rate."""
+        """Record every access to detect omission, duplication, or reordering."""
         class RecordingCache(Cache):
             """Keep an observation log while using the actual cache logic."""
 
@@ -100,7 +114,8 @@ class TestRunTrace(unittest.TestCase):
         # One two-way set holds A and B. Reusing A makes B least recent;
         # C then evicts dirty B, so the final B access must miss.
         # Byte offsets 0x01 and 0x3f both identify A. Different PCs must
-        # not affect placement. Bad entries must neither access nor age it.
+        # not affect placement. Malformed entries must neither access the
+        # cache nor advance its recency state.
         trace = io.StringIO(
             "0x1000: R 0x01\n"       # A: miss
             "broken\n"
@@ -131,8 +146,20 @@ class TestRunTrace(unittest.TestCase):
         self.assertEqual(list(cache.sets[0]), [2, 1])
 
     def test_counts_valid_accesses_and_skipped_lines(self):
-        # Two valid lines access the same block: one miss, then one hit.
-        # Three malformed lines must increase only the skipped-line count.
+        """Use equivalence partitions to distinguish accesses from skips.
+
+        This is a representative-input unit test based on equivalence
+        partitioning: records are divided into valid and malformed classes,
+        with expected counters for each class. It is not the exhaustive parser
+        validation suite, which resides in test_parser.py.
+
+        Two valid records are the smallest sequence containing both a miss and
+        a hit: the first read loads a block and the subsequent write to that
+        block hits. This checks that hits and misses both enter the access
+        denominator. Three malformed records make the expected skip count
+        distinct from the access count and cover unsupported operation syntax
+        plus non-record text and end markers with the wrong field count.
+        """
         trace = io.StringIO(
             "0x10: R 0x40\n"
             "garbage\n"
@@ -149,10 +176,23 @@ class TestRunTrace(unittest.TestCase):
         self.assertEqual(cache.hits, 1)
         self.assertEqual(cache.hits + cache.misses, 2)
 
+    def test_negative_addresses_are_skipped_without_cache_effects(self):
+        """Two negative records must not become accesses or dirty evictions."""
+        for policy in ('LRU', 'FIFO'):
+            with self.subTest(policy=policy):
+                cache = Cache(64, 1, policy=policy)
+                skipped = run_trace(io.StringIO(
+                    'PC W 0x0\nPC R -0x40\nPC W -1\nPC R 0x0\n'
+                ), cache)
+                self.assertEqual(skipped, 2)
+                self.assertEqual((cache.hits, cache.misses, cache.writebacks), (1, 1, 0))
+                self.assertEqual(list(cache.sets[0].items()), [(0, True)])
+                self.assertEqual(cache.miss_rate(), 0.5)
+
     def test_index_error_is_skipped(self):
-        # The three-field check makes IndexError unlikely, but REQ-007
-        # explicitly requires the loop to catch it. Replacing parse_line here
-        # exercises that defensive path without weakening the real parser.
+        # The three-field check makes IndexError unlikely during ordinary
+        # parsing. Replacing parse_line only in this test exercises the loop's
+        # documented defensive exception boundary without weakening the parser.
         cache = Cache(1024, 16)
         with patch("cache_sim.parse_line", side_effect=IndexError("bad field")):
             skipped = run_trace(io.StringIO("one broken line\n"), cache)
@@ -169,7 +209,7 @@ class TestRunTrace(unittest.TestCase):
 
 
 class TestMissRate(unittest.TestCase):
-    """REQ-016: hand-calculated rates through the real parser and trace loop."""
+    """Verify independently calculated rates through parsing and trace processing."""
 
     def test_mixed_reads_writes_return_unrounded_fraction(self):
         # One line: W A misses, R A hits, W B misses and evicts dirty A.
@@ -223,8 +263,9 @@ class TestMissRate(unittest.TestCase):
         self.assertEqual(cache.miss_rate(), 0.25)
 
     def test_empty_and_all_invalid_traces_keep_zero_access_convention(self):
-        # 0/0 has no mathematical rate. Protect the existing program's
-        # explicit 0.0 convention without claiming the handout requires it.
+        # 0/0 has no mathematical rate. Verify the program's explicit 0.0
+        # convention without treating it as a requirement from the guidance
+        # document.
         for text, expected_skips in [("", 0), ("broken\n#eof\n", 2)]:
             with self.subTest(text=text):
                 cache = Cache(64, 1)
@@ -235,7 +276,7 @@ class TestMissRate(unittest.TestCase):
 
 
 class TestCornerCaseTraces(unittest.TestCase):
-    """REQ-018: repeat the tiny cache checks through actual text-file parsing."""
+    """Repeat tiny-cache checks through actual temporary text files."""
 
     def simulate_trace(self, configuration, text):
         """Observe real accesses without substituting parser or cache behavior."""
@@ -250,8 +291,12 @@ class TestCornerCaseTraces(unittest.TestCase):
                 return hit
 
         cache = RecordingCache()
-        # A real file exercises the same iteration as main(). The temporary
-        # trace is removed automatically, so no extra submission file remains.
+        # Opening and iterating an actual temporary file exercises the same
+        # text-file line delivery used by main(), including newline handling
+        # and file closure. Unlike a StringIO fixture, this also verifies path
+        # creation and operating-system file I/O. main() itself is not called;
+        # run_trace() remains the unit under direct observation. The temporary
+        # directory removes the trace after the check.
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corner.trace.txt"
             path.write_text(text, encoding="utf-8")
@@ -306,20 +351,22 @@ class TestCornerCaseTraces(unittest.TestCase):
         self.assertEqual((cache.hits, cache.misses, cache.writebacks), (1, 4, 0))
 
 
-class TestGradedConfiguration(unittest.TestCase):
-    """REQ-022/023: inspect real caches built by the command-line entry point."""
+class TestDefaultConfiguration(unittest.TestCase):
+    """Inspect actual caches constructed by the command-line entry point."""
 
     def simulate_entry(self, text, *flags):
         """Observe construction without substituting parser or cache behavior.
 
-        Why record construction: stdout intentionally hides configuration
-        and write-back counters. The observer calls the real Cache class;
-        main() still parses arguments, opens a file, and runs its real loop.
+        Standard output intentionally contains no constructor settings or
+        write-back counters. Recording construction exposes those values to
+        the test without adding user-facing output. The observer instantiates
+        the real Cache class, while main() still parses arguments, opens a
+        file, and executes the actual trace loop.
         """
         created = []
 
-        def observe_cache(size, ways, block_size):
-            cache = Cache(size, ways, block_size)
+        def observe_cache(size, ways, block_size, policy="LRU"):
+            cache = Cache(size, ways, block_size, policy=policy)
             created.append(((size, ways, block_size), cache))
             return cache
 
@@ -338,20 +385,21 @@ class TestGradedConfiguration(unittest.TestCase):
 
     @staticmethod
     def colliding_reads(tags):
-        """Use the graded set-0 stride: 1024 sets times 64 bytes = 65536."""
+        """Use the default set-0 stride: 1024 sets times 64 bytes = 65536."""
         return "".join(f"0x1000: R 0x{tag * 65536:x}\n" for tag in tags)
 
     def test_default_capacity_is_one_mib_with_16_ways(self):
-        """REQ-022: no flags must construct 1048576 bytes and 16 ways."""
+        """No flags must construct a 1,048,576-byte, 16-way cache."""
         arguments, cache, output = self.simulate_entry("0x1000: R 0x00\n")
         self.assertEqual(arguments, (1048576, 16, 64))
         self.assertEqual(cache.num_sets, 1024)
         self.assertEqual(cache.ways, 16)
+        self.assertEqual(cache.policy, "LRU")
         self.assertEqual(cache.num_sets * cache.ways * cache.block_size, 1048576)
         self.assertEqual(output, "Cache miss rate: 100.00%\n")
 
     def test_default_cache_promotes_hits_and_evicts_true_lru(self):
-        """REQ-022: the graded cache must protect tag 0 after its hit."""
+        """The default cache must protect tag 0 after its hit."""
         text = self.colliding_reads([*range(16), 0, 16])
         _, cache, output = self.simulate_entry(text)
         self.assertEqual((cache.hits, cache.misses), (1, 17))
@@ -360,7 +408,7 @@ class TestGradedConfiguration(unittest.TestCase):
         self.assertEqual(output, "Cache miss rate: 94.44%\n")
 
     def test_default_cache_defers_dirty_writeback_until_eviction(self):
-        """REQ-022: write allocation is dirty, but only eviction writes back."""
+        """Write allocation is dirty, but only dirty eviction writes back."""
         prefix = "0x1000: W 0x00\n" + self.colliding_reads(range(1, 16))
         _, resident, _ = self.simulate_entry(prefix)
         self.assertTrue(resident.sets[0][0])
@@ -372,12 +420,13 @@ class TestGradedConfiguration(unittest.TestCase):
         self.assertEqual((evicted.hits, evicted.misses), (0, 17))
 
     def test_reference_configurations_use_64_byte_blocks(self):
-        """REQ-023: each distinct Table 1 size uses 16 ways and 64 B blocks.
+        """Each provided reference capacity uses 16 ways and 64 B blocks.
 
-        Why test byte 0x3f and 0x40: they straddle the exact 64-byte
-        boundary. These short traces check setup, not Table 1's large rates.
-        Reference commands explicitly set --block-size 64 so experimental
-        block sizes cannot accidentally be used in a reference comparison.
+        Bytes 0x3f and 0x40 straddle the exact 64-byte boundary: the first
+        belongs to block 0 and the second begins block 1. These short traces
+        verify configuration and address grouping, not the large reference
+        miss rates. Explicit --block-size 64 prevents an experimental block
+        size from entering a reference comparison accidentally.
         """
         text = "0x1000: R 0x00\n0x1004: R 0x3f\n0x1008: R 0x40\n"
         for size_kb in (1, 4096, 32, 256):
@@ -393,7 +442,7 @@ class TestGradedConfiguration(unittest.TestCase):
 
 
 class TestCommandLine(unittest.TestCase):
-    """Check exact graded output, optional diagnostics, and fatal failures."""
+    """Check exact user-facing output, optional diagnostics, and fatal failures."""
 
     def run_program(self, path, *flags):
         return subprocess.run(
@@ -403,9 +452,10 @@ class TestCommandLine(unittest.TestCase):
     def test_native_python_preserves_trace_path_with_spaces(self):
         """A native Python launch must preserve the same path as the wrapper.
 
-        Why check both folder and filename: shell-quoting bugs can lose an
-        argument even though the parser and cache are correct. This launch
-        passes an argument list directly to Python without shell code.
+        Both the folder and filename contain spaces because argument-splitting
+        defects can lose or alter a path even when parsing and cache logic are
+        correct. This launch passes an argument list directly to Python,
+        isolating native path preservation from shell-specific behavior.
         """
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root) / "trace folder"
@@ -421,7 +471,7 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(result.stderr, "")
 
     def test_required_output_is_one_line_with_two_decimal_places(self):
-        """REQ-019: two misses in three accesses must print exactly 66.67%."""
+        """Two misses in three accesses must print exactly 66.67%."""
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "trace.txt"
             # A misses, A hits, B misses under the unchanged defaults.
@@ -465,6 +515,51 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "Cache miss rate: 33.33%\n")
         self.assertEqual(result.stderr, "")
+
+    def fifo_contrast_trace(self, folder):
+        # 1 KB, 16-way, 64 B blocks: one set with 16 lines. Blocks 0-15 fill
+        # the set (16 misses). Block 0 then hits. Block 16 misses and evicts
+        # block 1 under LRU (block 0 was promoted) or block 0 under FIFO.
+        # The final block 0 access hits under LRU and misses under FIFO.
+        # LRU: 17 misses / 19 accesses = 89.47%.
+        # FIFO: 18 misses / 19 accesses = 94.74%.
+        blocks = [*range(16), 0, 16, 0]
+        trace = Path(folder) / "policy.trace.txt"
+        trace.write_text("".join(f"PC R 0x{b * 64:x}\n" for b in blocks))
+        return trace
+
+    def test_policy_flag_selects_fifo_replacement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            trace = self.fifo_contrast_trace(folder)
+            base = ("--size-kb", "1", "--ways", "16")
+            lru = self.run_program(trace, *base)
+            fifo = self.run_program(trace, *base, "--policy", "FIFO")
+            lowercase = self.run_program(trace, *base, "--policy", "fifo")
+        self.assertEqual(lru.stdout, "Cache miss rate: 89.47%\n")
+        self.assertEqual(fifo.stdout, "Cache miss rate: 94.74%\n")
+        self.assertEqual(lowercase.stdout, "Cache miss rate: 94.74%\n")
+        self.assertEqual((fifo.returncode, fifo.stderr), (0, ""))
+
+    def test_unknown_policy_is_rejected_by_argparse(self):
+        with tempfile.TemporaryDirectory() as folder:
+            trace = self.fifo_contrast_trace(folder)
+            result = self.run_program(trace, "--policy", "RANDOM")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("invalid choice", result.stderr)
+
+    def test_requested_geometry_flags_and_negative_skip_report(self):
+        """Real CLI input accepts all requested geometries and skips negatives."""
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / 'negative.trace.txt'
+            trace.write_text('PC R 0x0\nPC R -0x40\nPC W -1\nPC W 0x0\n')
+            for kb, ways in ((96, 3), (48, 6), (192, 12), (48, 8)):
+                with self.subTest(kb=kb, ways=ways):
+                    result = self.run_program(trace, '--size-kb', str(kb),
+                                              '--ways', str(ways), '--show-skipped')
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, 'Cache miss rate: 50.00%\n')
+                    self.assertEqual(result.stderr, 'Skipped lines: 2\n')
 
     def test_missing_file_keeps_traceback(self):
         with tempfile.TemporaryDirectory() as folder:

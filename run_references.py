@@ -1,8 +1,29 @@
-"""Check remaining REQ-025 traces using the unchanged simulator CLI.
+"""
+run_references.py
 
-Python 3 standard library only. Runs sequentially, compares exact two-decimal
-stdout, and appends each check's count, outcome and elapsed seconds. Timing
-and reports stay separate from run_sim.sh and its graded stdout.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Nov 29, 2026
+
+Compares selected supplied traces with the miss rates in the provided reference
+examples. Each check launches the unchanged cache_sim.py command-line interface
+(CLI), meaning the text-based interface used to supply arguments and read
+program output. The tool compares the complete two-decimal stdout line, records
+the process exit status and elapsed seconds, and appends the result to
+change_log.md.
+
+Usage:
+    python3 run_references.py [REFERENCE ...] [--trace-dir PATH] [--log PATH]
+
+With no reference names, five checks run sequentially. Each selected trace is
+launched in a separate Python process with its specified capacity, 16-way
+associativity, and 64-byte blocks. The comparison and reporting tool is separate
+from run_sim.sh, so its multi-line output and timing records cannot change the
+simulator's required one-line result. A mismatch or launch failure is recorded
+without preventing later selected checks from running.
 """
 
 import argparse
@@ -15,8 +36,9 @@ from time import perf_counter
 
 
 ROOT = Path(__file__).resolve().parent
-# Values and case-sensitive names come from Phase 4 Table 1, not filenames
-# guessed from cache sizes. Already-confirmed ls and gcc are not rerun.
+
+# The filenames, capacities, and expected rates reproduce the provided
+# examples exactly. The separate ls and gcc checks are not repeated here.
 REFERENCES = {
     "bw_mem": ("bw_mem.traces.txt", 4096, "1.56"),
     "naive_dgemm": ("naive_dgemm.trace.txt", 256, "50.24"),
@@ -27,11 +49,23 @@ REFERENCES = {
 
 
 def check_reference(name, trace_dir, log_path, stream=None):
-    """Run one real CLI check, preserving fatal stderr rather than hiding it.
+    """
+    Purpose:
+        Execute and evaluate one reference trace, then append its measurement.
 
-    Process startup and trace execution are timed with a monotonic clock.
-    A bad rate, unexpected output or launch failure must not count as a pass.
-    Log-write errors propagate visibly, since an unsaved run is not logged.
+    Inputs:
+        name      - Case-sensitive key in REFERENCES.
+        trace_dir - Directory containing the supplied trace files.
+        log_path  - Markdown file receiving the run record.
+        stream    - Optional report stream, defaulting to sys.stdout.
+
+    Outputs:
+        Prints expected and observed values, elapsed seconds, and any stderr.
+        Appends one trace-check record immediately after process completion.
+
+    Returns:
+        True only for exit status zero, empty stderr, and exact expected
+        stdout; otherwise False. File logging errors remain visible.
     """
     output = sys.stdout if stream is None else stream
     filename, size_kb, expected = REFERENCES[name]
@@ -49,11 +83,12 @@ def check_reference(name, trace_dir, log_path, stream=None):
     status = "PASS" if passed else "FAIL"
     observed = stdout.strip() or "no stdout"
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    # Write a record immediately after each process, so a later failed check
-    # cannot erase earlier measurements. Count trace checks, not unit tests.
+
+    # Section: Preserve each measurement before starting another trace
+    # This count represents one reference comparison, not a unittest method.
     with Path(log_path).open("a", encoding="utf-8", newline="\n") as log:
         log.write(
-            f"\n\n### Automated REQ-025 reference check ({stamp})\n"
+            f"\n\n### Automated reference check ({stamp})\n"
             f"- Trace: {filename}\n- Trace directory: {Path(trace_dir).resolve()}\n"
             f"- Environment: {platform.system()}, Python {platform.python_version()}\n"
             f"- Configuration: {size_kb} KB, 16 ways, 64-byte blocks\n"
@@ -64,7 +99,7 @@ def check_reference(name, trace_dir, log_path, stream=None):
             "- Timing scope: simulator process startup and execution, excluding log writing.\n"
             f"- stderr: {stderr.strip() or '(empty)'}\n"
         )
-    print(f"REQ-025 {status}: {filename} | expected {expected}% | "
+    print(f"Reference {status}: {filename} | expected {expected}% | "
           f"observed {observed} | {elapsed:.3f} seconds", file=output, flush=True)
     if stderr:
         print(stderr, file=output, flush=True)
@@ -72,7 +107,14 @@ def check_reference(name, trace_dir, log_path, stream=None):
 
 
 def main(argv=None):
-    """Default to all five remaining traces; allow a single small selection."""
+    """
+    Purpose:
+        Select all five references by default or restrict the run by name.
+
+    Returns:
+        Zero when every selected comparison passes and one otherwise. Argument
+        validation rejects unknown names before any simulation is launched.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", nargs="*", metavar="TRACE",
                         help="reference names: " + ", ".join(REFERENCES))
@@ -86,7 +128,8 @@ def main(argv=None):
     passed = 0
     for name in names:
         passed += check_reference(name, args.trace_dir, args.log)
-    print(f"REQ-025 summary: {passed}/{len(names)} PASS, {len(names) - passed} FAIL")
+    print(f"Reference summary: {passed}/{len(names)} PASS, "
+          f"{len(names) - passed} FAIL")
     return 0 if passed == len(names) else 1
 
 

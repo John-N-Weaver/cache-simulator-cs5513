@@ -1,7 +1,24 @@
-"""Verify reference rules without substituting tiny traces for Table 1 evidence.
+"""
+test_references.py
 
-Mock processes isolate comparisons and timing. One real CLI test exercises
-the parser, cache, process boundary and log with a hand-calculated trace.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Nov 29, 2026
+
+Verifies run_references.py, which compares supplied traces with the provided
+reference examples. Mocked process results isolate exact-output comparisons,
+exit-status handling, and deterministic timing. A separate command-line
+interface (CLI) test launches the actual Python program with a small trace
+whose 1.56% result is calculated independently, then verifies append-only
+logging and missing-file failure behavior.
+
+The small fixtures test the comparison tool itself; they are not substitutes
+for measurements from the full supplied traces.
+
+Run with: python3 test_references.py -v
 """
 
 import io
@@ -91,7 +108,7 @@ class TestReferenceRunner(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             text = log.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("Earlier history\n"))
-            self.assertEqual(text.count("### Automated REQ-025 reference check"), 2)
+            self.assertEqual(text.count("### Automated reference check"), 2)
             self.assertIn("- Result: PASS\n", text)
             self.assertIn("- Result: FAIL\n", text)
             self.assertIn("FileNotFoundError", text)

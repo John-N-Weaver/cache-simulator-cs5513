@@ -1,13 +1,32 @@
-"""REQ-020/REQ-021/REQ-022: exercise the real wrapper and graded cache path.
+"""
+test_wrapper.py
 
-Run with python3 test_wrapper.py -v from the project folder in Git Bash.
-REQ-020 tests name bash as the script interpreter. REQ-021 asks a shell
-to execute ./run_sim.sh instead, so Linux checks its mode and shebang.
-Only Python standard-library modules are used. Temporary traces are removed.
+Course:      CS 5513 - Computer Architecture - Team 1
+Project:      Cache Simulator
+Authors:      John N. Weaver and Diego Enriquez
+GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
+Created:      Nov 27, 2026
+Last updated: Nov 29, 2026
 
-Why the distinction matters: bash run_sim.sh can read a nonexecutable script,
-so it cannot establish direct-execution permission. Git Bash on Windows
-does not prove Unix mode preservation; a fresh Linux unzip is checked too.
+Integration tests for run_sim.sh and the default cache configuration reached
+through that wrapper. The suite launches the actual Bash script with temporary
+trace files, then verifies argument validation, path preservation, working
+directory independence, direct execution, exact stdout, and default LRU
+behavior. Temporary files are removed or left only in the system temporary
+area when Windows file locking prevents reliable cleanup.
+
+Two launch styles answer different questions. "bash run_sim.sh" asks Bash to
+read the script and can succeed even without Unix execute permission.
+"./run_sim.sh" asks the operating system to execute the file directly, thereby
+checking its shebang and execute mode on Linux. Git Bash can exercise command
+behavior on Windows, but a fresh Linux extraction is required to verify that
+an archive preserved Unix permissions.
+
+Run from the project folder in Git Bash:
+    python3 test_wrapper.py -v
+
+The suite is skipped when the Bash executable is unavailable. A skip indicates
+that wrapper behavior was not verified in that environment.
 """
 
 from pathlib import Path
@@ -19,22 +38,28 @@ import unittest
 
 @unittest.skipUnless(shutil.which("bash"), "Bash is required for wrapper tests")
 class TestWrapper(unittest.TestCase):
-    """Exactly one trace argument reaches Python 3 without wrapper output."""
+    """Verify that exactly one trace argument reaches Python 3 unchanged."""
 
     def make_folder(self):
-        """Copy the real entry files beside a separate working folder.
+        """
+        Purpose:
+            Copy the four entry files into an isolated folder and create a
+            separate working directory for wrapper invocation.
 
-        Why stage unchanged files on the same drive: Git Bash on John's
-        computer cannot open the drive-letter path D:/.../run_sim.sh.
-        A relative ../run_sim.sh avoids Windows-to-Bash path conversion
-        while still checking that the wrapper locates Python from another
-        working folder. Copying files does not substitute wrapper logic.
+        Returns:
+            The temporary working directory. The caller can create traces in
+            it and refer to the wrapper as ../run_sim.sh.
 
-        Why shutil.rmtree with ignore_errors instead of TemporaryDirectory's
-        own cleanup: on Windows a folder cannot be deleted while the bash run
-        that just finished still has it open, and that cleanup error would
-        replace the real result with a PermissionError. A folder left behind
-        in the system temp area is harmless.
+        Rationale:
+            A relative wrapper path avoids disagreement between Git Bash and
+            native Windows Python about absolute drive-letter paths. Copies
+            preserve the actual wrapper, parser, main program, and cache code;
+            no test implementation substitutes their behavior.
+
+            shutil.rmtree(..., ignore_errors=True) is registered for cleanup
+            because Windows can retain a temporary directory handle briefly
+            after Bash exits. Ignoring only that cleanup failure prevents a
+            secondary PermissionError from replacing the actual test result.
         """
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
@@ -46,12 +71,15 @@ class TestWrapper(unittest.TestCase):
         return folder
 
     def run_wrapper(self, folder, *arguments):
-        """Run the real wrapper with its cwd set to another folder.
+        """
+        Purpose:
+            Launch the copied wrapper through Bash from another directory.
 
-        Why a relative path: Bash and native Windows Python can disagree
-        about absolute path syntax. Both understand ../run_sim.sh from
-        the staged working folder, even when the original project and
-        system temporary folder are on different drives.
+        Rationale:
+            Both Bash and native Windows Python interpret ../run_sim.sh from
+            the staged working folder without requiring conversion of an
+            absolute Windows path. Argument lists preserve each trace path as
+            a distinct subprocess argument rather than relying on shell text.
         """
         return subprocess.run(
             ["bash", "../run_sim.sh", *arguments], cwd=folder,
@@ -59,7 +87,17 @@ class TestWrapper(unittest.TestCase):
         )
 
     def test_one_trace_path_with_spaces_from_another_folder(self):
-        """Quoting protects spaces; locating the script protects another cwd."""
+        """
+        Verify argument boundaries and script-location independence.
+
+        In shell syntax, quoting protects the trace path from word splitting.
+        Without quoting, "memory trace.txt" could become two arguments,
+        "memory" and "trace.txt". The wrapper would then reject the argument
+        count or try to open the wrong filename. Quoting "$1" preserves the
+        entire path as one argument so Python opens the intended file. The
+        script's resolved directory separately ensures that changing the
+        caller's working directory does not change where cache_sim.py is found.
+        """
         folder = self.make_folder()
         trace = Path(folder) / "memory trace.txt"
         trace.write_text(
@@ -80,18 +118,18 @@ class TestWrapper(unittest.TestCase):
         self.assertEqual(result.stderr, "Usage: run_sim.sh TRACE_FILE\n")
 
     def test_direct_invocation_uses_shebang_and_execute_permission(self):
-        """REQ-021: execute the script, rather than pass it to an interpreter.
+        """
+        Execute the wrapper directly instead of asking Bash to read it.
 
-        Why no chmod here: a test that repairs the permission first would
-        conceal a broken delivered file. copy2 preserves its existing mode
-        on Linux. Windows confirms the command works in Git Bash, but not
-        that Unix permissions survive later copying or packaging.
+        The test does not run chmod because repairing permission first would
+        conceal a nonexecutable delivered file. copy2 preserves the source
+        mode on Linux. Windows confirms behavior in Git Bash but cannot
+        establish that Unix mode bits survived later copying or packaging.
 
-        Why a temporary command file: passing shell code containing "$1"
-        through Windows subprocess and bash -c lost the trace argument on
-        John's computer. Reading an LF command file lets Bash handle the
-        quoting itself. The helper names Bash explicitly, but the wrapper
-        inside it is still executed directly, not read by an interpreter.
+        A temporary LF command file contains the direct invocation. This
+        avoids Windows subprocess and bash -c argument-loss behavior observed
+        with shell text containing "$1". Bash reads the command file, while
+        the wrapper inside it is still launched as ./run_sim.sh.
         """
         folder = self.make_folder()
         trace = folder / "direct trace.txt"
@@ -112,7 +150,10 @@ class TestWrapper(unittest.TestCase):
         self.assertEqual(result.stderr, "")
 
     def test_extra_arguments_are_rejected(self):
-        """A second argument cannot be ignored or override graded defaults."""
+        """
+        Reject additional arguments instead of ignoring them or permitting
+        them to override the wrapper's fixed default cache configuration.
+        """
         folder = self.make_folder()
         trace = Path(folder) / "trace.txt"
         trace.write_text("0x1000: R 0x00\n", encoding="utf-8")
@@ -123,17 +164,20 @@ class TestWrapper(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr, "Usage: run_sim.sh TRACE_FILE\n")
 
-    def test_wrapper_uses_graded_set_capacity_and_hit_promotion(self):
-        """REQ-022: a default 16-line set must give 18 misses in 20 accesses.
+    def test_wrapper_uses_default_set_capacity_and_hit_promotion(self):
+        """
+        Verify the default 16-line set with 18 misses in 20 accesses.
 
-        Why 65536-byte spacing: it maps all addresses to one set in the
-        required 1 MiB, 16-way, 64-byte-block cache. Reusing tag 0 protects
-        it, so tag 1 is absent when accessed again. No flags are supplied.
-        Configuration and dirty counters are inspected separately in
-        test_sim.py, because the wrapper must print only the miss rate.
+        The 65,536-byte address stride equals 1024 sets times 64 bytes, so
+        every tag maps to set 0 in the default 1 MiB, 16-way cache. Reusing
+        tag 0 promotes it and makes tag 1 the next LRU victim. The final
+        accesses to tags 0 and 1 therefore produce one hit and one miss.
+
+        Constructor arguments and dirty counters are inspected separately in
+        test_sim.py because the wrapper must print only the miss-rate line.
         """
         folder = self.make_folder()
-        trace = folder / "graded configuration trace.txt"
+        trace = Path(folder) / "default configuration trace.txt"
         accesses = [("R", tag) for tag in range(16)]
         accesses += [("W", 0), ("R", 16), ("R", 0), ("R", 1)]
         trace.write_text(
