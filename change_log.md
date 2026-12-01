@@ -1604,3 +1604,13 @@ Mutation-check counts and durations were not recorded.
 - Result: PASS
 - Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
 - Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-01T19:47:37+00:00)
+- Test groups: test_parser, test_cache, test_sim, test_wrapper, test_diagnose, test_experiments
+- Environment: Windows, Python 3.13.14
+- Tests run: 110
+- Elapsed wall-clock seconds: 5.036
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
