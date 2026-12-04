@@ -121,8 +121,32 @@ class Cache:
         hit/miss/write-back counters.
         """
 
+        # evict most recently used, so MRU
+        # most recently used: evict the way with the
+        # most-recently-used cache line. MRU assumes if a cache
+        # line is frequently accessed, then it is probably not needed
+        # in the future
+        
         if self.non_lru:    
-            print(NotImplementedError)
+            set_index, tag = split_address(address, self.num_sets, self.block_size)
+            s = self.sets[set_index]
+            is_write = (op == "W")
+
+            if tag in s: 
+                self.hits += 1
+                s.move_to_end(tag)
+                if is_write:
+                    s[tag] = True
+                return True
+
+            self.misses += 1
+            if len(s) >= self.ways:
+                # last=True pops the newest entry, which is the MRU victim.
+                _, was_dirty = s.popitem(last=True)
+                if was_dirty:
+                    self.writebacks += 1
+            s[tag] = is_write
+            return False
 
         else:
             set_index, tag = split_address(address, self.num_sets, self.block_size)

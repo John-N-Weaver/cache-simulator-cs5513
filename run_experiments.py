@@ -43,8 +43,9 @@ DEFAULT_OUTPUT = BASE_DIR / "experiment_results.csv"
 BASELINE_SIZE_KB = 32
 BASELINE_WAYS = 8
 BASELINE_BLOCK_SIZE = 64
-SIZE_KB_SWEEP = (1, 4, 16, 32, 64, 256, 1024, 8192, 32768)
+SIZE_KB_SWEEP = (1, 4, 16, 32, 64, 256, 512, 1024, 8192, 32768)
 WAYS_SWEEP = (1, 2, 4, 8, 16, "full")
+WAYS = (2, 4, 8, 16)
 BLOCK_SIZE_SWEEP = (16, 32, 64, 128, 256)
 
 CSV_FIELDS = (
@@ -71,9 +72,10 @@ def sensitivity_configurations():
     """Return the exact 20 baseline-held configurations required by REQ-028."""
     configurations = []
     for size_kb in SIZE_KB_SWEEP:
-        configurations.append(Configuration(
-            "cache_size", size_kb, BASELINE_WAYS, BASELINE_BLOCK_SIZE,
-            f"{BASELINE_WAYS}-way"))
+        for ways in WAYS:
+            configurations.append(Configuration(
+                "cache_size", size_kb, ways, BASELINE_BLOCK_SIZE,
+                f"{BASELINE_WAYS}-way"))
     for ways in WAYS_SWEEP:
         # Fully associative means one set containing every cache line. Resolving
         # it to a number lets the unchanged Cache constructor validate it.
