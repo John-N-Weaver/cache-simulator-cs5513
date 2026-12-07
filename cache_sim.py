@@ -79,6 +79,7 @@ def main():
     # configurations are all stated in KB/MB; whole KB also avoids typos
     # with very long byte counts.
     parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB)
+    parser.add_argument('--mb', action="store_true", help="check if MB or KB")
     parser.add_argument("--ways", type=int, default=DEFAULT_WAYS)
     # The constructor also accepts bytes directly for run_experiments.py;
     # this flag gives the same configurability to command-line experiments.
@@ -88,8 +89,10 @@ def main():
     args = parser.parse_args()
 
     print(args)
-
-    cache = Cache(args.size_kb * 1024, args.ways, args.block_size, args.non_lru)
+    if args.mb:
+        cache = Cache(args.size_kb * 1024 * 1024, args.ways, args.block_size, args.non_lru)
+    else:
+        cache = Cache(args.size_kb * 1024, args.ways, args.block_size, args.non_lru)
 
     with open(args.trace) as trace_file:
         # Retain the count so diagnostics do not require a second trace read.
