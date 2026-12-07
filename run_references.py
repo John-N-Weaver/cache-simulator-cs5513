@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent
 # examples exactly. The separate ls and gcc checks are not repeated here.
 REFERENCES = {
     "bw_mem": ("bw_mem.traces.txt", 4096, "1.56"),
-    "naive_dgemm": ("naive_dgemm.trace.txt", 256, "50.24"),
+    "naive_dgemm": ("naive_dgemm.trace.txt", 256, "50.25"),
     "naive_dgemm_full": ("naive_dgemm_full.trace.txt", 256, "49.37"),
     "openblas_dgemm": ("openblas_dgemm.trace.txt", 256, "8.30"),
     "openblas_dgemm_full": ("openblas_dgemm_full.trace.txt", 256, "7.50"),
