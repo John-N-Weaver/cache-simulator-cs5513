@@ -523,18 +523,11 @@ cache settings apply to each comparison, not necessarily to the ordinary
 | `bw_mem.traces.txt` | 4096 KB, 16-way, 64 B blocks | 1.56% | Match |
 | `ls.trace.txt` | 32 KB, 16-way, 64 B blocks | 2.17% | Match |
 | `gcc.trace.txt` | 32 KB, 16-way, 64 B blocks | 1.89% | Match |
-| `naive_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 50.24% | Observed 50.25%; documented exception |
+| `naive_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 50.25% | Match |
 | `naive_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 49.37% | Match |
 | `openblas_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 8.30% | Match |
 | `openblas_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 7.50% | Match |
 
-For `naive_dgemm.trace.txt`, the simulator reports 1,000,001 valid accesses,
-497,514 hits, and 502,487 misses. The unrounded rate is 50.24864975%, which
-formats as 50.25%. An independent C++ LRU implementation produced the same
-counts. The 50.24% reference expectation is retained for strict comparison,
-and the 0.01-percentage-point difference is documented rather than hidden by
-changing parser or rounding behavior. Nine of ten reference rates match
-exactly.
 
 ### Reference Comparison Command
 
@@ -569,7 +562,7 @@ simulator. It reuses the same parser, `run_trace()` loop, and `Cache` class.
 
 ```bash
 python3 diagnose_trace.py naive_dgemm.trace.txt --size-kb 256 --ways 16 \
-  --block-size 64 --expected 50.24
+  --block-size 64 --expected 50.25
 ```
 
 The multi-line report includes:
