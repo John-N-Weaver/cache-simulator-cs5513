@@ -42,7 +42,7 @@ BLOCK_SIZE = 64  # default bytes per block; experiments may override it
 def require_power_of_two(value, name):
     """Reject values for which the bit-shift address formulas are invalid."""
     if value < 1 or value & (value - 1):
-        raise ValueError(f"{name} must be a positive power of two")
+        raise ValueError("{} must be a positive power of two".format(name))
 
 
 # X/2^S*N, 1MB/2^6*16 = 2^20/2^6*2^4 => 2^20 / 2^10 => 2^10
