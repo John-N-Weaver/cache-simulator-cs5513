@@ -97,10 +97,10 @@ def main():
 
     # Diagnostics go to stderr so stdout stays compatible with the grader.
     if args.show_skipped:
-        print(f"Skipped lines: {skipped_lines}", file=sys.stderr)
+        print("Skipped lines: {}".format(skipped_lines), file=sys.stderr)
 
     # The grader compares stdout exactly, so the result has two decimal places.
-    print(f"Cache miss rate: {cache.miss_rate() * 100:.2f}%")
+    print("Cache miss rate: {:.2f}%".format(cache.miss_rate() * 100))
 
 
 if __name__ == "__main__":
