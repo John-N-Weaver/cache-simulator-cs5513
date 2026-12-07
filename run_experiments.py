@@ -66,16 +66,18 @@ class Configuration:
     ways: int
     block_size: int
     associativity: str
+    non_lru: bool
 
 
-def sensitivity_configurations():
+def sensitivity_configurations(non_lru: bool):
     """Return the exact 20 baseline-held configurations required by REQ-028."""
+
     configurations = []
     for size_kb in SIZE_KB_SWEEP:
         for ways in WAYS:
             configurations.append(Configuration(
-                "cache_size", size_kb, ways, BASELINE_BLOCK_SIZE,
-                f"{BASELINE_WAYS}-way"))
+                "cache_size", size_kb, ways, BASELINE_BLOCK_SIZE, f"{BASELINE_WAYS}-way", non_lru=non_lru)
+                )
     for ways in WAYS_SWEEP:
         # Fully associative means one set containing every cache line. Resolving
         # it to a number lets the unchanged Cache constructor validate it.
@@ -84,11 +86,11 @@ def sensitivity_configurations():
         label = "fully associative" if ways == "full" else f"{ways}-way"
         configurations.append(Configuration(
             "associativity", BASELINE_SIZE_KB, resolved_ways,
-            BASELINE_BLOCK_SIZE, label))
+            BASELINE_BLOCK_SIZE, label, non_lru=non_lru))
     for block_size in BLOCK_SIZE_SWEEP:
         configurations.append(Configuration(
             "block_size", BASELINE_SIZE_KB, BASELINE_WAYS, block_size,
-            f"{BASELINE_WAYS}-way"))
+            f"{BASELINE_WAYS}-way", non_lru=non_lru))
     return configurations
 
 
@@ -104,7 +106,7 @@ def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
         "ways": configuration.ways,
         "associativity": configuration.associativity,
         "block_size_bytes": configuration.block_size,
-        "replacement_policy": "LRU",
+        "replacement_policy": configuration.non_lru,
         "write_policy": "write-back, write-allocate",
         "status": "ok" if valid else "skipped_invalid",
         "accesses": cache.hits + cache.misses if valid else "",
@@ -136,7 +138,8 @@ def run_trace_batch(trace_path, configurations):
             caches[configuration] = Cache(
                 configuration.size_kb * 1024,
                 configuration.ways,
-                configuration.block_size)
+                configuration.block_size,
+                configuration.non_lru)
         except ValueError as error:
             # Construction errors identify impossible geometry. Errors during
             # actual parsing/simulation still propagate rather than being hidden.
@@ -164,6 +167,9 @@ def run_trace_batch(trace_path, configurations):
 
 def write_csv(rows, output_path):
     """Write all experiment rows without changing any simulator output file."""
+    p = Path(output_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.touch(exist_ok=True)
     with Path(output_path).open("w", encoding="utf-8", newline="") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=CSV_FIELDS)
         writer.writeheader()
@@ -177,9 +183,14 @@ def main(argv=None):
                         help="real trace path; repeat for multiple traces")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="CSV destination (default: beside this script)")
+    parser.add_argument("--non_lru", action="store_true", help="Enable non-lru replacement")
     args = parser.parse_args(argv)
+
+    if args.non_lru: 
+        print("Running experiment w/ MRU replacment policy")
+
     traces = args.trace or list(DEFAULT_TRACES)
-    configurations = sensitivity_configurations()
+    configurations = sensitivity_configurations(args.non_lru)
 
     rows = []
     for trace_path in traces:

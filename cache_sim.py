@@ -78,16 +78,12 @@ def main():
     # Size is given in KB, not bytes, because the handout's reference
     # configurations are all stated in KB/MB; whole KB also avoids typos
     # with very long byte counts.
-    parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB,
-                        help=f"cache size in KB (default {DEFAULT_SIZE_KB} = 1 MB)")
-    parser.add_argument("--ways", type=int, default=DEFAULT_WAYS,
-                        help=f"associativity (default {DEFAULT_WAYS})")
+    parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB)
+    parser.add_argument("--ways", type=int, default=DEFAULT_WAYS)
     # The constructor also accepts bytes directly for run_experiments.py;
     # this flag gives the same configurability to command-line experiments.
-    parser.add_argument("--block-size", type=int, default=BLOCK_SIZE,
-                        help=f"block size in bytes (default {BLOCK_SIZE})")
-    parser.add_argument("--show-skipped", action="store_true",
-                        help="report skipped lines to stderr after a successful run")
+    parser.add_argument("--block-size", type=int, default=BLOCK_SIZE)
+    parser.add_argument("--show-skipped", action="store_true")
     parser.add_argument("--non_lru", action="store_true", help="Enable non-lru replacement")
     args = parser.parse_args()
 
