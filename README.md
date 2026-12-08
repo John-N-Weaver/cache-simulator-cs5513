@@ -12,69 +12,91 @@ Created:      Nov 27, 2026
 
 Last updated: Dec 8, 2026
 
-This document explains the simulator's purpose, Python environment, file
-organization, command-line interfaces, cache model, validation tools, reference
-comparisons, and sensitivity-analysis data format. It also identifies work
-that remains before final submission.
+This document covers the simulator's purpose, Python environment, files,
+command-line interfaces, cache model, tests, reference comparisons,
+experiment tools, and a summary of the experiment results.
 
 ## Project Overview
 
 The Cache Simulator reads a memory trace and models a set-associative data
 cache with configurable capacity, associativity, block size, and replacement
-policy. It uses exact Least Recently Used (LRU) replacement by default, offers
-First-In, First-Out (FIFO) and Most Recently Used (MRU) replacement for
-experiments, and applies write-back
-updates with dirty bits and write allocation on write misses. Each valid trace record produces one cache
-access. Malformed records are skipped without entering the hit/miss
-denominator.
+policy.  It uses exact Least Recently Used (LRU) replacement by default and
+also offers First-In, First-Out (FIFO) and Most Recently Used (MRU)
+replacement for experiments.  The cache is write-back with dirty bits and
+allocates a block on a write miss.  Each valid trace record produces one cache
+access.  Malformed records are skipped and left out of the hit/miss count.
 
-An ordinary invocation uses a 1 MiB (1,048,576-byte), 16-way cache with
-64-byte blocks. On success, standard output contains exactly one line followed
-by a newline:
+By default, the simulator models a 1 MiB (1,048,576-byte), 16-way cache with
+64-byte blocks.  On success, it prints exactly one line:
 
 ```text
 Cache miss rate: XX.XX%
 ```
 
-The implementation uses only the Python 3 standard library. Its primary files
-have the following relationship:
+The simulator uses only the Python 3 standard library.  Its main files work
+together as follows:
 
 ```text
-run_sim.sh TRACE -> cache_sim.py -> run_trace()               (one line at a time)
+run_sim.sh TRACE -> cache_sim.py -> run_trace()                (one line at a time)
                                  |-> trace_parser.parse_line() (validates one entry)
                                  |-> cache.Cache.access()      (hit/miss, LRU, dirty bits)
                                  `-> prints the miss rate
 ```
 
-The project provides three execution interfaces:
+There are three ways to run the project:
 
-1. **Single-trace user command:** `run_sim.sh` accepts exactly one trace path
-   and uses the default configuration. No optional settings or extra reports
-   are accepted.
-2. **Configurable experiment command:** `cache_sim.py` additionally accepts
-   cache-size, associativity, block-size, replacement-policy, and skipped-line-report
-   options. These options support measurements without changing ordinary defaults.
-3. **Sensitivity experiment command:** `run_experiments.py` runs the complete
-   experiment design and saves timestamped results to a CSV file. See
+1. **`run_sim.sh` (default command):** accepts exactly one trace path and uses
+   the default configuration.
+2. **`cache_sim.py` (configurable simulator):** also accepts cache size,
+   associativity, block size, replacement policy, and a skipped-line report.
+   The defaults stay the same when these options are omitted.
+3. **`run_experiments.py` (experiment runner):** runs the full experiment
+   design and saves timestamped results to a CSV file.  See
    [Running the Experiments](#running-the-experiments).
+
+## Assignment Submission Deliverables
+
+Package the four simulator files and `report.pdf` together in `cache_sim.zip`,
+with every file at the root of the ZIP, as required by the assignment.
+
+| Deliverable | Role |
+| --- | --- |
+| `cache.py` | Cache implementation: geometry, replacement policies, and write-back behavior. |
+| `cache_sim.py` | Simulator entry point: command-line arguments, trace processing, and the required miss-rate output. |
+| `trace_parser.py` | Trace-record parser used by `cache_sim.py`. |
+| `run_sim.sh` | Bash wrapper providing the required `./run_sim.sh TRACE_FILE` interface. |
+| `report.pdf` | The report: implementation, experiment methodology, results, and analysis. |
+
+`cache_sim.py` imports both `cache.py` and `trace_parser.py`, so the simulator
+needs all four files to run.
+
+The simulator files use only the Python standard library and have passed local
+verification on Python 3.4.3, the version used by the Fox servers. Diego's
+verification on an actual Fox server remains pending.  The submission consists of the four simulator files and
+the report. `py34_compat.py`, the test files, and the experiment and diagnostic
+tools support development in the repository. CSV files, memory traces, and
+the virtual environment remain local to each computer.
+
+The graded defaults are **1024 KB (1 MiB), 16 ways, 64-byte blocks, LRU, and
+write-back**, and the output is exactly `Cache miss rate: XX.XX%` followed by
+a newline.  Keep LF line endings and Linux executable permission on
+`run_sim.sh`.
 
 ## Python Environment Setup
 
-A virtual environment is recommended to isolate this project from other Python
-work. The simulator has **no third-party dependencies**, so the environment
-does not need downloaded packages. Create a separate environment on each
-computer because operating systems, executable locations, and installation
-paths differ.
+A virtual environment keeps this project separate from other Python work.  The
+project uses only the standard library, so the environment needs no package
+downloads.  Create a separate environment on each computer, because operating
+systems and installation paths differ.
 
 ### Step 1. Verify the Python Version
 
-The Fox servers run Python 3.4.3, so every file in this project is written to
-run on Python 3.4.3 and on newer versions. Python 3.14.10 was used for recent
-laptop development. Features added after Python 3.4, such as f-strings,
-`subprocess.run()`, and `dataclasses`, are deliberately not used; the small
-helpers in `py34_compat.py` stand in for them in the supporting tools and
-tests, and `test_compat.py` fails if a newer feature is added by mistake.
-The submitted simulator files do not import `py34_compat.py`.
+The Fox servers run Python 3.4.3. Every Python file in this project is written
+for Python 3.4.3 and newer versions, with local verification on Python 3.4.3
+and Python 3.13.18.  The code avoids features added after Python 3.4, such as f-strings,
+`subprocess.run()`, and `dataclasses`.  The supporting tools and tests use
+small replacements from `py34_compat.py`, and `test_compat.py` fails if a
+newer feature is added by mistake.  The four simulator files use the standard library directly.
 
 **Linux or Git Bash**
 
@@ -88,16 +110,16 @@ python3 --version
 python --version
 ```
 
-In VS Code, select **Terminal -> New Terminal**, then run the appropriate
-command. If Python is unavailable, install Python 3 from
-[python.org](https://www.python.org/downloads/), reopen the terminal, and
-repeat the check. Older Python installations do not need to be uninstalled.
+In VS Code, select **Terminal -> New Terminal**, then run the command for your
+shell.  If Python is missing, install Python 3 from
+[python.org](https://www.python.org/downloads/), reopen the terminal, and run
+the check again.  Older Python installations can stay installed.
 
 ### Step 2. Create a Virtual Environment
 
-Run the appropriate command from the project root. The `-m venv` option invokes
-Python's built-in environment module, and `.venv` names the local environment
-folder.
+Run the command for your shell from the project root.  `-m venv` runs
+Python's built-in environment module, and `.venv` is the name of the
+environment folder.
 
 **Linux or Git Bash**
 
@@ -131,25 +153,23 @@ source .venv/Scripts/activate
 .\.venv\Scripts\Activate.ps1
 ```
 
-The prompt should begin with `(.venv)`. Confirm the selected interpreter:
+The prompt should now begin with `(.venv)`.  To confirm which interpreter is
+active:
 
 ```shell
 python -c "import sys; print(sys.executable)"
 ```
 
-The reported path should point inside the project's `.venv` folder. In VS Code,
-**Python: Select Interpreter** chooses the environment for the editor;
-activating a terminal controls the interpreter used by terminal commands.
+The path should point inside the project's `.venv` folder.  In VS Code,
+**Python: Select Interpreter** sets the interpreter for the editor, and
+activating the environment in a terminal sets it for terminal commands.
 
 ### Step 4. Confirm Project Dependencies
 
-The simulator and all supporting tools import only Python 3 standard-library
-modules. There is no third-party package dependency and no `requirements.txt`
-file is needed or included. Do not run `pip install -r requirements.txt` for
-this project.
-
-No dependency-installation command is required. Activating the virtual
-environment is sufficient to select an isolated Python interpreter.
+The simulator and all supporting tools import only standard-library modules,
+so Python supplies the dependencies directly.
+With the source files and required traces in place, the selected interpreter
+is ready to run the project.
 
 ### Step 5. Run the Cache Simulator
 
@@ -160,8 +180,8 @@ environment is sufficient to select an isolated Python interpreter.
 ```
 
 This uses the default 1 MiB, 16-way, 64-byte-block configuration and prints
-only the miss-rate line. The shell script must retain LF line endings and
-executable permission on Linux. If copying removed that permission, restore it
+only the miss-rate line.  `run_sim.sh` needs LF line endings and executable
+permission on Linux.  If copying the file removed the permission, restore it
 with:
 
 ```bash
@@ -170,8 +190,8 @@ chmod +x run_sim.sh
 
 **Windows PowerShell**
 
-PowerShell does not directly execute Bash scripts. Invoke the same Python
-entry point instead:
+PowerShell cannot run Bash scripts directly, so call the Python entry point
+instead:
 
 ```powershell
 python cache_sim.py ls.trace.txt
@@ -179,53 +199,53 @@ python cache_sim.py ls.trace.txt
 
 ### Step 6. Deactivate the Virtual Environment
 
-When switching projects in the same terminal, run:
+To switch to another project in the same terminal, run:
 
 ```shell
 deactivate
 ```
 
-This changes only the active interpreter. It does not delete the environment,
-project files, or measurement results. Closing the terminal makes explicit
-deactivation unnecessary.
+Deactivating changes only the active interpreter.  The environment, project
+files, and results stay in place.  Closing the terminal also deactivates the
+environment.
 
 ### Step 7. Resume Work Later
 
-The `.venv` folder remains available after closing VS Code or restarting the
-computer. Activate it again using Step 3. Recreate it only if it was deleted,
-became unusable, or must be rebuilt. Checking `sys.executable` is more reliable
-than checking only the Python version because global and virtual environments
+The `.venv` folder stays available after you close VS Code or restart the
+computer.  Activate it again with Step 3.  Recreate it only if it was deleted
+or stopped working.  Checking `sys.executable` is more reliable than checking
+the version number, because a global installation and a virtual environment
 can report the same version.
 
 ## File Map
 
 | File | Purpose |
 | --- | --- |
-| `run_sim.sh` | Single-argument Bash wrapper. Locates `cache_sim.py` beside itself, preserves the trace path as one argument, and launches the default configuration. |
-| `cache_sim.py` | Command-line coordinator and streaming `run_trace()` loop. Supports the ordinary one-line result and optional experiment settings. |
-| `trace_parser.py` | Converts one trace record into `(operation, address)` and raises `ValueError` for malformed input. The unused PC field is not interpreted. |
-| `cache.py` | Implements geometry validation, address splitting, exact LRU, FIFO, and MRU replacement, write-back dirty state, and unrounded miss-rate arithmetic. |
-| `run_tests.py` | Timed unittest launcher. Appends test count, environment, elapsed seconds, and outcome to `change_log.md`. |
-| `test_parser.py` | Six parser tests covering valid input, malformed records, whitespace, and the unvalidated PC field. |
+| `run_sim.sh` | Single-argument Bash wrapper.  Finds `cache_sim.py` in its own folder, passes the trace path as one argument, and runs the default configuration. |
+| `cache_sim.py` | Command-line entry point and the streaming `run_trace()` loop.  Prints the one-line result and accepts optional experiment settings. |
+| `trace_parser.py` | Converts one trace record into `(operation, address)` and raises `ValueError` for malformed input.  The PC field is ignored. |
+| `cache.py` | Geometry validation, address splitting, exact LRU, FIFO, and MRU replacement, write-back dirty state, and unrounded miss-rate arithmetic. |
+| `run_tests.py` | Timed unittest launcher.  Appends the test count, environment, elapsed seconds, and outcome to `change_log.md`. |
+| `test_parser.py` | Six parser tests covering valid input, malformed records, whitespace, and the PC field. |
 | `test_cache.py` | Fifty-four cache tests covering address arithmetic, geometry, associativity, LRU, FIFO, MRU, dirty state, and write-back behavior. |
-| `test_sim.py` | Twenty-eight trace-loop and command-line tests covering processing order, errors, rates, defaults, the policy option, paths, and exact output. |
+| `test_sim.py` | Twenty-nine trace-loop and command-line tests covering processing order, errors, rates, defaults, the policy option, paths, and exact output. |
 | `test_wrapper.py` | Five Bash integration tests covering arguments, paths, direct execution, working directories, and default cache behavior. |
-| `run_references.py` | Sequential comparison of five supplied traces with provided reference rates, including exact output and per-trace timing. |
-| `test_references.py` | Nine tests of reference settings, comparisons, failures, timing, selection, paths, and logging. |
-| `diagnose_trace.py` | Multi-line diagnostic showing exact counts, unrounded rates, denominator alternatives, and rounding boundaries. |
-| `test_diagnose.py` | Six tests comparing the diagnostic with independently calculated results and unchanged simulator stdout. |
-| `run_experiments.py` | One-factor-at-a-time sensitivity runner for every replacement policy, with exact-count CSV output, block and set counts, an assumed timing model (average memory access time), and per-configuration simulator timing. |
-| `test_experiments.py` | Twenty-seven tests of sweep values for every policy, fixed factors, invalid geometry, exact counts, block and set counts, the assumed timing model, per-configuration timing, CSV appending and timestamps, and simulator-output isolation. |
+| `run_references.py` | Checks five supplied traces against their reference rates, one at a time, with exact output comparison and per-trace timing. |
+| `test_references.py` | Nine tests of reference settings, comparisons, failures, timing, selection, paths, and logging, including a full replay of the `4MB_4B` trace. |
+| `diagnose_trace.py` | Multi-line report of exact counts, unrounded rates, denominator alternatives, and rounding boundaries. |
+| `test_diagnose.py` | Six tests comparing the diagnostic report with hand-calculated results and confirming the simulator's output is unchanged. |
+| `run_experiments.py` | One-factor-at-a-time experiment runner for every replacement policy.  Writes exact counts, block and set counts, an assumed timing model (average memory access time), and per-configuration simulator timing to a CSV file. |
+| `test_experiments.py` | Twenty-seven tests of sweep values for every policy, fixed factors, invalid geometry, exact counts, block and set counts, the timing model, per-configuration timing, CSV appending and timestamps, and simulator-output isolation. |
 | `test_runner.py` | Seven tests of timing, counts, append-only history, skips, failures, empty suites, and log errors. |
-| `py34_compat.py` | Standard-library helpers that replace features newer than Python 3.4 in the supporting tools and tests. Not imported by the submitted simulator files. |
-| `test_compat.py` | Nine tests of those helpers plus a scan that fails when any Python file uses a feature newer than Python 3.4. |
-| `.gitattributes` | Requires LF line endings for shell scripts. It does not set executable permission. |
-| `.gitignore` | Excludes generated Python files, local environments, editor state, and other non-source artifacts. |
-| `change_log.md` | Append-only project history containing decisions, edits, and verification records. |
+| `py34_compat.py` | Standard-library helpers that stand in for features newer than Python 3.4 in the supporting tools and tests.  The simulator files use the standard library directly. |
+| `test_compat.py` | Nine tests of those helpers, plus a scan that fails when any Python file uses a feature newer than Python 3.4. |
+| `.gitattributes` | Requires LF line endings for shell scripts.  Executable permission is set separately in Git. |
+| `.gitignore` | Excludes generated Python files, local environments, editor state, and other generated files. |
+| `change_log.md` | Append-only project history of decisions, edits, and verification records. |
 
 ## Running the Simulator
 
-### Ordinary User Command
+### Graded Command
 
 From the project folder in Linux or Git Bash:
 
@@ -233,19 +253,20 @@ From the project folder in Linux or Git Bash:
 ./run_sim.sh TRACE_FILE
 ```
 
-The wrapper accepts exactly one argument. A missing or extra argument produces
-exit status 2, empty stdout, and this stderr message:
+The wrapper accepts exactly one argument.  With a missing or extra argument,
+it exits with status 2, prints nothing to stdout, and prints this message to
+stderr:
 
 ```text
 Usage: run_sim.sh TRACE_FILE
 ```
 
-The wrapper quotes the trace path so spaces remain within one argument. It
-finds the Python program relative to the script rather than the caller's
-working directory. `exec` transfers execution to Python so output and exit
-status reach the user directly.
+The wrapper quotes the trace path, so a path with spaces stays one argument.
+It finds `cache_sim.py` in its own folder, so it works from any working
+directory.  `exec` hands control to Python, so Python's output and exit status
+reach the user directly.
 
-### Configurable Experiment Command
+### Configurable Simulator Command
 
 ```bash
 python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
@@ -259,110 +280,112 @@ python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
 | `--ways N` | Number of lines per set | 16 |
 | `--block-size N` | Bytes per block | 64 |
 | `--policy {LRU,FIFO,MRU}` | Replacement policy; lowercase input is accepted | LRU |
-| `--show-skipped` | Print malformed-line count to stderr after success | Disabled |
+| `--show-skipped` | Print the malformed-line count to stderr after success | Off |
 
-Example with a 32 KB cache and an optional skipped-line report:
+Example with a 32 KB cache and the skipped-line report:
 
 ```bash
 python3 cache_sim.py ls.trace.txt --size-kb 32 --show-skipped
 ```
 
-The result remains the only stdout line. The additional `Skipped lines: N`
-message is written to stderr. To save diagnostics separately:
+The miss-rate line stays the only line on stdout, and the `Skipped lines: N`
+message goes to stderr.  To save it to a file:
 
 ```bash
 python3 cache_sim.py ls.trace.txt --show-skipped 2> skipped.txt
 ```
 
-The option does not change which records are simulated or how the miss rate is
-calculated.
+`--show-skipped` only reports the count.  The simulated records and the miss
+rate stay the same.
 
 Example comparing replacement policies on the same 32 KB cache:
 
 ```bash
 python3 cache_sim.py gcc.trace.txt --size-kb 32 --ways 8
 python3 cache_sim.py gcc.trace.txt --size-kb 32 --ways 8 --policy FIFO
+python3 cache_sim.py gcc.trace.txt --size-kb 32 --ways 8 --policy MRU
 ```
 
-`run_sim.sh` passes no options, so the ordinary wrapper command always uses LRU.
+`run_sim.sh` passes no options, so the graded command always uses LRU.
 
 ## Trace Format and Error Handling
 
-### Record Interpretation
+### Record Format
 
-A valid record has three whitespace-delimited fields:
+A valid record has three fields separated by whitespace:
 
 ```text
 0x7f53a8cb3c23: W 0x7fffa80977a8
 ```
 
-The first field is the program-counter value, the second is `R` or `W`, and the
-third is the data memory address. Only the data address determines cache
-placement. The PC is not interpreted or validated. Hexadecimal addresses may
-include or omit the `0x` prefix because both forms occur in supplied traces.
+The first field is the program counter (PC), the second is `R` or `W`, and the
+third is the data memory address.  Only the data address determines where a
+block goes in the cache; the PC is ignored.  Addresses may include or omit the
+`0x` prefix, because the supplied traces use both forms.
 
 `parse_line()` checks four conditions:
 
-1. The record contains exactly three fields.
+1. The record has exactly three fields.
 2. The operation is `R` or `W`.
-3. The memory address can be converted from hexadecimal to an integer.
-4. The converted memory address is nonnegative. Negative read and write
-   addresses raise `ValueError`, are counted as malformed, and are skipped
-   by both the simulator and experiment batch. Zero remains valid.
+3. The memory address converts from hexadecimal to an integer.
+4. The address is zero or greater.  A negative address raises `ValueError`
+   and is counted as malformed and skipped by both the simulator and the
+   experiment runner.
 
-No-argument `split()` accepts repeated spaces, tabs, and a trailing newline.
-Empty records, fragments, unsupported operations, invalid addresses, missing
-fields, extra fields, and trace metadata markers raise `ValueError`.
+`split()` with no arguments accepts repeated spaces, tabs, and a trailing
+newline.  Empty records, fragments, unsupported operations, invalid addresses,
+missing or extra fields, and trace metadata markers raise `ValueError`.
 
-### Exception Boundaries
+### Exception Handling
 
-`run_trace()` surrounds only `parse_line()` with its parser exception handler.
-It catches `ValueError` and `IndexError`, increments `skipped_lines`, and
-continues. File iteration and `cache.access()` are outside that handler.
+`run_trace()` wraps only the `parse_line()` call in its exception handler.  It
+catches `ValueError` and `IndexError`, adds one to `skipped_lines`, and moves
+to the next line.  File reading and `cache.access()` sit outside that handler.
 
 | Condition | Behavior |
 | --- | --- |
-| Malformed record | Counted and skipped; no cache access occurs. |
-| Missing trace | `FileNotFoundError` propagates with a traceback and exit status 1. |
-| Permission or read failure | `PermissionError` or another `OSError` propagates. |
-| Text decoding failure | `UnicodeDecodeError` stops processing with a traceback. |
-| Unexpected programming error | The exception propagates rather than becoming a skipped record. |
-| Missing argument or invalid integer option | `argparse` reports usage on stderr and exits with status 2. |
-| Invalid cache geometry | `ValueError` from cache construction propagates. |
+| Malformed record | Counted and skipped; the cache is not accessed. |
+| Missing trace | `FileNotFoundError` stops the program with a traceback and exit status 1. |
+| Permission or read failure | `PermissionError` or another `OSError` stops the program. |
+| Text decoding failure | `UnicodeDecodeError` stops the program with a traceback. |
+| Unexpected programming error | The exception stops the program and is reported. |
+| Missing argument or invalid integer option | `argparse` prints usage to stderr and exits with status 2. |
+| Invalid cache geometry | `ValueError` from cache construction stops the program. |
 
-A decoding failure is not counted as a malformed record even though
-`UnicodeDecodeError` inherits from `ValueError`, because it arises during file
-iteration outside the parser handler. Fatal errors retain Python tracebacks,
-exit nonzero, and produce no miss-rate result. The `with open(...)` statement
-closes the file on both normal completion and exceptional exit.
+`UnicodeDecodeError` is a subclass of `ValueError`, but it occurs while the
+file is being read, outside the parser's handler, so it stops the program.  File, decoding, geometry, and unexpected programming errors print a Python
+traceback and exit with a nonzero status. Argument errors use argparse usage
+messages and exit status 2. The miss-rate line is printed after successful
+processing.  The
+`with open(...)` statement closes the file whether the run succeeds or fails.
 
-### Skipped-Line Denominator
+### Skipped Lines and the Miss-Rate Denominator
 
-Malformed records are excluded because they do not represent valid memory
-accesses and have no hit/miss outcome. Comparisons with supplied traces also
-considered stricter PC validation and the alternative of adding skipped lines
-to the denominator. Neither alternative improved the displayed two-decimal
-reference agreement. Strict PC validation rejected one additional `bw_mem`
-record without changing its printed rate. The current rule therefore preserves
-all usable data accesses while excluding malformed records from the ratio.
+Malformed records have no hit or miss outcome, so they are left out of the
+denominator.  We also compared two alternatives against the supplied traces:
+stricter PC validation, and adding skipped lines to the denominator.  Neither
+improved agreement with the two-decimal reference rates.  Strict PC validation
+rejected one more `bw_mem` record without changing its printed rate.  The
+current rule keeps every usable data access and counts only those accesses in
+the miss rate.
 
 ## Cache Model
 
-### Geometry and Address Partition
+### Geometry and Address Mapping
 
-The number of blocks and sets is calculated as:
+The numbers of blocks and sets are:
 
 ```text
 number of blocks = cache size / block size
 number of sets   = number of blocks / ways
 ```
 
-A one-way cache is direct-mapped. A cache with one set containing every line is
-fully associative. Other organizations are set-associative. Capacity and ways
-need not be powers of two. Capacity must be positive and hold whole blocks;
-ways must be positive and divide the line count into complete, equal sets.
-The block size remains a positive power of two. Set counts may be any
-positive integer, not only a power of two.
+A one-way cache is direct-mapped.  A cache with a single set holding every line
+is fully associative.  All other configurations are set-associative.  Capacity
+and ways can be any positive values that divide evenly: the capacity must hold
+a whole number of blocks, and the ways must split those blocks into equal
+sets.  The block size must be a positive power of two.  The number of sets can
+be any positive integer.
 
 For 64-byte blocks:
 
@@ -373,7 +396,7 @@ For 64-byte blocks:
 | 192 KB | 12 | 256 |
 | 48 KB | 8 | 96 |
 
-General address placement uses:
+Each address maps to a set and tag as follows:
 
 ```text
 block     = address // block_size
@@ -381,68 +404,68 @@ set index = block % number_of_sets
 tag       = block // number_of_sets
 ```
 
-For a 64-byte block, six low bits identify the byte offset. When the set
-count is a power of two, index masks and tag shifts give the same result.
-For 1024 sets and address `0x10040` (65600), block 1025 gives set 1, tag 1.
-For 96 sets, block 96 wraps to set 0 with tag 1 using quotient/remainder;
-there is no integer binary index width for that set count.
+With 64-byte blocks, the six low address bits are the byte offset.  When the
+number of sets is a power of two, bit masks and shifts give the same result.
+For example, with 1024 sets, address `0x10040` (65600) is block 1025, which
+maps to set 1 with tag 1.  With 96 sets, block 96 wraps to set 0 with tag 1;
+the quotient and remainder handle set counts that have no fixed number of
+index bits.
 
-`Cache` validates geometry and prepares offset bits, index bits, and the
-set mask once during construction. `access()` reuses those values; it does
-not validate constant geometry or recalculate field widths for every access.
-The separately callable `split_address()` retains validation for direct callers.
+`Cache` validates the geometry and computes the offset bits, index bits, and
+set mask once, when the cache is created.  `access()` reuses those values on
+every access.  `split_address()` keeps its own validation for code that calls
+it directly.
 
 ### Exact LRU Replacement
 
-Each set has an `OrderedDict` whose keys are tags and whose values are dirty
-bits. Entries are ordered from least to most recently used. Every read or write
-hit promotes its tag. Every miss inserts the new tag at the most-recent end.
-When a set is full, only its first entry is evicted. Replacement order in one
-set is independent of activity in every other set.
+Each set is an `OrderedDict` whose keys are tags and whose values are dirty
+bits.  Entries run from least to most recently used.  Every read or write hit
+moves its tag to the most-recent end, and every miss inserts the new tag
+there.  When a set is full, its first entry is evicted.  Activity in one set
+never changes the order in another.
 
-The seven-access fully associative sequence A, B, C, D, E, B, F verifies this
-behavior. A through D fill four ways, E evicts A, B hits and becomes newest,
-and F evicts C. Final order from least to most recent is D, E, B, F. This
-sequence distinguishes true LRU from first-in, first-out replacement.
+The seven-access sequence A, B, C, D, E, B, F in one four-line set shows this
+behavior.  A through D fill the set, E evicts A, B hits and becomes the most
+recent, and F evicts C.  The final order from least to most recent is D, E, B,
+F.  FIFO would evict B at the last step, so this sequence tells the two
+policies apart.
 
 ### FIFO Replacement
 
-`--policy FIFO` uses the same `OrderedDict` structure and the same eviction
-step. A hit leaves its tag in place, so entries stay ordered from oldest to
-newest arrival and the first entry is the oldest block. A write hit still sets
-the dirty bit without moving the tag.
+`--policy FIFO` uses the same `OrderedDict` and the same eviction step.  A hit
+leaves its tag in place, so entries stay in arrival order and the first entry
+is always the oldest block.  A write hit still sets the dirty bit.
 
 For the same A, B, C, D, E, B, F sequence, E evicts A, the B hit leaves B in
-its arrival position, and F evicts B. The final order is C, D, E, F. In a
-direct-mapped cache, each set holds one line, so FIFO and LRU always choose the
-same victim and produce identical results.
+its arrival position, and F evicts B.  The final order is C, D, E, F.  In a
+direct-mapped cache, each set holds one line, so FIFO and LRU always choose
+the same victim and produce identical results.
 
 ### MRU Replacement
 
-`--policy MRU` keeps the same recency order as LRU (a hit moves its tag to the
-most recent end) but evicts from the opposite end: the block used most
-recently is replaced. For the same A, B, C, D, E, B, F sequence in a four-line
-set, E evicts D, the B hit makes B most recent, and F evicts B. The final
-order is A, C, E, F. In a direct-mapped cache all three policies choose the
-same victim.
+`--policy MRU` keeps the same recency order as LRU, with each hit moving its
+tag to the most-recent end, and evicts from the opposite end: the most
+recently used block is replaced.  MRU is based on Diego Enriquez's non-LRU
+design.  For the same A, B, C, D, E, B, F sequence in
+a four-line set, E evicts D, the B hit makes B the most recent, and F evicts
+B.  The final order is A, C, E, F.  In a direct-mapped cache, all three
+policies choose the same victim.
 
 ### Write-Back and Dirty State
 
-A read never sets or clears a dirty bit. A write hit sets it, and a write miss
-allocates a dirty block. Read misses allocate clean blocks. When either policy evicts a
-dirty block, `writebacks` increases once, representing the deferred memory
-update. Evicting a clean block does not increase the counter.
+Reads leave the dirty bit as it is.  A write hit sets it, and a write miss
+loads the block already dirty.  A read miss loads a clean block.  When any
+policy evicts a dirty block, `writebacks` increases by one, representing the
+delayed write to memory.  Evicting a clean block leaves the counter unchanged.
 
-A dirty block becomes clean when eviction writes its pending update to memory.
-Since eviction removes the block from the cache, no resident dirty bit remains
-to clear. If that block returns later, a read miss creates a clean entry and a
-write miss creates a dirty entry. Multiple writes to a resident block still
-produce only one eventual dirty-eviction event. Dirty blocks remaining at
-trace end are not flushed or counted as evictions.
+Eviction writes a dirty block's update to memory and removes the block from
+the cache at the same time.  If the block returns later, a read miss loads it
+clean and a write miss loads it dirty.  Several writes to a block while it is
+in the cache still produce one write-back when it is evicted.  Write-back counts cover dirty evictions during the trace; dirty blocks
+remaining at trace end stay resident.
 
-Traces contain no data values, so the simulator models pending modifications
-with Boolean state and counts write-back events rather than storing memory
-contents.
+Traces supply operation types and addresses. The simulator tracks each
+pending update as a Boolean dirty bit and counts write-back events.
 
 ### Miss-Rate Arithmetic
 
@@ -450,35 +473,35 @@ contents.
 miss rate = misses / (hits + misses)
 ```
 
-Reads and writes are accesses; skipped records and write-back events are not.
-The cache retains the unrounded fraction. Only the output boundary multiplies
-by 100 and formats two decimal places. For zero valid accesses, the mathematical
-ratio is undefined, so the program uses its documented `0.0` convention to
-avoid division by zero.
+Reads and writes define the access count. Skipped records and write-back
+events have separate counters.  The cache stores the unrounded fraction, and only the final output step
+multiplies by 100 and rounds to two decimal places.  A trace with zero valid
+accesses has an undefined miss rate, so the program reports 0.0 in that case
+to avoid dividing by zero.
 
 ## Automated Tests
 
-The test suite uses small fixtures with hand-calculated expected
-values. Unit tests isolate parser, cache, and reporting functions. Integration
-tests combine actual text files, argument parsing, trace iteration, cache
-access, subprocesses, and the Bash wrapper. Temporary fixtures are not memory
-trace deliverables.
+The tests use small, hand-calculated examples.  Unit tests check the parser,
+cache, and reporting functions one at a time.  Integration tests run the whole
+path: real text files, argument parsing, trace reading, cache access,
+subprocesses, and the Bash wrapper.  The temporary files the tests create are
+discarded afterward.
 
 | Test module | Test methods | Coverage |
 | --- | ---: | --- |
-| `test_parser.py` | 6 | Record structure, operations, addresses, malformed partitions, and PC handling |
+| `test_parser.py` | 6 | Record structure, operations, addresses, malformed records, and PC handling |
 | `test_cache.py` | 54 | Address math, geometry, associativity, LRU, FIFO, MRU, dirty state, and write-back |
-| `test_sim.py` | 29 | Trace order, skips, exception boundaries, rates, defaults, CLI, policy option, and output |
-| `test_wrapper.py` | 5 | Bash arguments, spaced paths, working directories, direct execution, and defaults |
+| `test_sim.py` | 29 | Trace order, skips, exception handling, rates, defaults, command line, policy option, and output |
+| `test_wrapper.py` | 5 | Bash arguments, paths with spaces, working directories, direct execution, and defaults |
 | `test_diagnose.py` | 6 | Exact diagnostic counts, rates, rounding, reports, and failures |
 | `test_experiments.py` | 27 | Sweep design for every policy, fixed factors, batches, invalid rows, block counts, timing model, CSV appending, and timestamps |
-| `test_compat.py` | 9 | Python 3.4 helper behavior, newer-feature source scan, and submission independence |
-| `test_references.py` | 9 | Reference runner comparisons, timing, selection, failures, logs, and the full `4MB_4B` trace regression check |
-| `test_runner.py` | 7 | Timed-runner measurements, statuses, history, skips, and failures |
+| `test_compat.py` | 9 | Python 3.4 helpers, newer-feature source scan, and submission independence |
+| `test_references.py` | 9 | Reference comparisons, timing, selection, failures, logs, and the full `4MB_4B` trace check |
+| `test_runner.py` | 7 | Test-runner timing, statuses, history, skips, and failures |
 
-The seven default groups contain 136 tests. `test_references` and `test_runner`
-are selectable additional groups containing 16 more tests, for a total of 152.
-To run all 152 tests using standard unittest discovery:
+The seven default groups contain 136 tests.  `test_references` and
+`test_runner` are optional groups with 16 more tests, for 152 in total.  To
+run all 152 with standard unittest discovery:
 
 ```bash
 python3 -m unittest discover
@@ -488,10 +511,9 @@ In Windows PowerShell, use `python -m unittest discover`.
 
 ### Timed Test Runner
 
-This section describes a separate tool for repeatable test execution and
-historical timing. `run_tests.py` does not import or modify the simulator's
-entry point. It uses the actual `unittest.TestResult`, not terminal-text
-parsing, to determine counts and outcomes.
+`run_tests.py` runs the tests and records their timing over time.  It reads
+counts and outcomes directly from `unittest.TestResult` and leaves the
+simulator untouched.
 
 Run the default 136-test suite:
 
@@ -499,7 +521,7 @@ Run the default 136-test suite:
 python3 run_tests.py
 ```
 
-Run one group or a selected combination:
+Run one group or a combination:
 
 ```bash
 python3 run_tests.py test_runner
@@ -507,31 +529,31 @@ python3 run_tests.py test_references
 python3 run_tests.py test_parser test_cache
 ```
 
-Each invocation appends UTC date/time, selected groups, operating system,
-Python version, test-method count, elapsed wall-clock seconds, and outcome
-counts to `change_log.md`. Timing includes test loading and execution but not
-log writing. Repeated runs append rather than replace earlier records.
+Each run appends the UTC date and time, selected groups, operating system,
+Python version, test count, elapsed seconds, and outcome counts to
+`change_log.md`.  The timing covers loading and running the tests and
+excludes writing the log.  Each run adds a new record and keeps the earlier
+ones.
 
-Failed or empty suites return exit status 1. Skips produce `PASS WITH SKIPS`,
-which is not equivalent to complete execution. A log-write error remains
-visible. `--log PATH` selects another log whose parent directory must already
-exist. Timings from different computers or test groups are not directly
-comparable.
+A failed or empty suite returns exit status 1.  A run with skipped tests
+reports `PASS WITH SKIPS`, meaning some tests did not run.  If the log cannot
+be written, the error is shown.  `--log PATH` writes to another log file, and
+its folder must already exist.  Timings from different computers or different
+test groups should be compared with caution.
 
-### Wrapper Verification on Different Systems
+### Testing the Wrapper on Different Systems
 
-Bash is required for `test_wrapper.py`. If Bash is unavailable, those tests are
-skipped. Asking Bash to read `run_sim.sh` does not prove Unix execute
-permission, so one test also launches `./run_sim.sh` directly without repairing
-its mode. Git Bash verifies Windows command behavior, while a fresh Linux
-extraction verifies archive permissions and shebang execution.
+`test_wrapper.py` requires Bash and skips its tests when Bash is missing.
+Running `bash run_sim.sh` works even without execute permission, so one test
+runs `./run_sim.sh` directly to confirm the permission is set.  Git Bash
+checks the command's behavior on Windows, and a fresh Linux extraction checks
+the archive's permissions and the script's first line (`#!/bin/bash`).
 
 ## Reference Example Validation
 
-The following rates come from the provided reference examples, with the
-professor-confirmed 50.25% rate for `naive_dgemm.trace.txt`. The listed
-cache settings apply to each comparison, not necessarily to the ordinary
-1 MiB default invocation.
+The expected rates below come from the provided reference examples.  The
+professor confirmed 50.25% for `naive_dgemm.trace.txt`.  Each row uses its own
+listed cache settings, which may differ from the 1 MiB default.
 
 | Trace | Reference cache | Expected miss rate | Observed status |
 | --- | --- | ---: | --- |
@@ -546,25 +568,26 @@ cache settings apply to each comparison, not necessarily to the ordinary
 | `openblas_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 8.30% | Match |
 | `openblas_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 7.50% | Match |
 
-### Full-Trace Regression Test
+### Full-Trace Check
 
-`test_references.py` includes one test that replays the complete `4MB_4B`
-trace with a 4096 KB (4 MB) cache, 16 ways, and 64-byte blocks, and requires
-the exact line `Cache miss rate: 2.08%` (65,536 misses in 3,145,728 accesses).
-The same trace gives 6.25% at the 1 MiB default, so the test detects a cache
-size conversion mistake.
+One test in `test_references.py` replays the complete `4MB_4B` trace through a
+4096 KB (4 MB), 16-way cache with 64-byte blocks and requires the exact line
+`Cache miss rate: 2.08%` (65,536 misses in 3,145,728 accesses).  The same trace
+gives 6.25% at the 1 MiB default, so this test catches a mistake in converting
+cache sizes.
 
 ```bash
 python3 run_tests.py test_references
 ```
 
-The trace is not stored in Git. The test looks for `4MB_4B` (or `4MB_4`) beside
-the code, or in the folder named by the `CACHE_TRACE_DIR` environment variable.
-When the file is absent the test is skipped and the runner reports
-`PASS WITH SKIPS`, which is not a verification of the 2.08% result.
-When the file is found, the test prints a line such as
-`4MB trace file tested: /path/to/4MB_4B (81,788,928 bytes)` showing the exact
-copy it ran.
+The trace is kept out of Git.  The test looks for `4MB_4B` (or `4MB_4`) in the
+project folder or in the folder named by the `CACHE_TRACE_DIR` environment
+variable.  When the file is absent, the test is skipped and the runner reports
+`PASS WITH SKIPS`. Verification of the 2.08% result requires a passing replay
+with the full trace available.  When the file is
+found, the test prints a line such as
+`4MB trace file tested: /path/to/4MB_4B (81,788,928 bytes)` naming the copy it
+used.
 
 ### Reference Comparison Command
 
@@ -572,58 +595,58 @@ copy it ran.
 python3 run_references.py
 ```
 
-This command sequentially checks `bw_mem`, `naive_dgemm`, `naive_dgemm_full`,
-`openblas_dgemm`, and `openblas_dgemm_full`. It launches the unchanged
-`cache_sim.py` command-line interface (CLI), compares complete stdout exactly,
-and appends one trace-check record and elapsed duration per process. The CLI
-is the text-based interface used to supply arguments and read results.
+This command checks `bw_mem`, `naive_dgemm`, `naive_dgemm_full`,
+`openblas_dgemm`, and `openblas_dgemm_full` one at a time.  It runs
+`cache_sim.py` through its command-line interface (CLI), compares the complete
+output exactly, and logs one record and the elapsed time for each trace.
 
-Select one reference or override locations:
+To check one trace or use other locations:
 
 ```bash
 python3 run_references.py bw_mem
 python3 run_references.py bw_mem --trace-dir PATH --log PATH
 ```
 
-Names are case-sensitive. Trace files must already be extracted and default to
-the folder beside the script. Missing files, tracebacks, wrong rates, extra
-output, stderr, and nonzero exits fail the affected comparison. Later checks
-continue, and the final exit status is zero only when every selected comparison
-passes.
+Trace names are case-sensitive.  The traces must already be uncompressed, and
+by default the command looks for them in its own folder.  A missing file, a
+traceback, a wrong rate, extra output, any stderr text, or a nonzero exit
+status fails that check.  The remaining checks still run, and the command
+exits with status zero only when every selected check passes.
 
 ## Diagnostic Reports
 
-`diagnose_trace.py` explains the values behind a rate without changing the
-simulator. It reuses the same parser, `run_trace()` loop, and `Cache` class.
+`diagnose_trace.py` shows the numbers behind a miss rate.  It uses the same
+parser, `run_trace()` loop, and `Cache` class as the simulator.
 
 ```bash
 python3 diagnose_trace.py naive_dgemm.trace.txt --size-kb 256 --ways 16 \
   --block-size 64 --expected 50.25
 ```
 
-The multi-line report includes:
+The report includes:
 
 - valid accesses, hits, misses, skipped records, and write-backs;
-- the unrounded miss rate and the simulator's two-decimal rendering;
-- the alternative rate obtained by including skipped lines in the denominator;
-- the displayed rates for one fewer and one additional miss;
-- an optional expected value, rounding boundary, and `MATCH`/`DIFFERS` result.
+- the unrounded miss rate and the simulator's two-decimal result;
+- the rate if skipped lines were added to the denominator;
+- the displayed rates with one fewer and one more miss;
+- an optional expected value, its rounding boundary, and a `MATCH` or
+  `DIFFERS` result.
 
-These values help distinguish rounding sensitivity from a different
-denominator or trace interpretation. The report belongs only to this
-diagnostic command; it never replaces the simulator's one-line result.
+These values show whether a difference comes from rounding, a different
+denominator, or a different reading of the trace.  The report comes only from
+this diagnostic command; the simulator's output stays one line.
 
 ## Running the Experiments
 
-`run_experiments.py` automates the sensitivity experiments using the same
-`Cache` implementation and trace parser as the ordinary simulator. It does
-not change the default 1 MiB, 16-way, 64-byte, LRU grading configuration.
+`run_experiments.py` runs the experiments with the same `Cache` class and
+trace parser as the simulator.  The graded default configuration (1 MiB,
+16-way, 64-byte blocks, LRU) stays the same.
 
 ### Step 1. Prepare the Memory Traces
 
 Extract the instructor-provided `memory_traces.zip`, then decompress
-`ls.trace.txt.gz` and `gcc.trace.txt`. Use the complete, uncompressed text
-files. The default command expects these two files beside `run_experiments.py`:
+`ls.trace.txt.gz` and `gcc.trace.txt.gz`.  Use the complete, uncompressed text
+files.  By default, the script looks for these two files in its own folder:
 
 ```text
 project root/
@@ -635,13 +658,13 @@ project root/
     gcc.trace.txt
 ```
 
-The trace files are supplied separately and are not included in the source
-archive. If they are stored elsewhere, use the explicit trace options below.
+The trace files come from the instructor and are kept out of the repository.
+If they are stored elsewhere, use the `--trace` option described in Step 3.
 
-### Step 2. Run the Sensitivity Experiments
+### Step 2. Run the Experiments
 
-Open a terminal in the project root and activate the virtual environment as
-described in [Python Environment Setup](#python-environment-setup), if using one.
+Open a terminal in the project root.  If you use a virtual environment,
+activate it first (see [Python Environment Setup](#python-environment-setup)).
 
 **Linux or Git Bash**
 
@@ -657,97 +680,91 @@ python run_experiments.py
 
 **VS Code**
 
-Select **Terminal -> New Terminal**. Use the command appropriate to the
-terminal's shell. The selected Python interpreter must be able to run the
-project's standard-library Python code.
+Select **Terminal -> New Terminal** and use the command for that terminal's
+shell.
 
-The default run evaluates both `ls.trace.txt` and `gcc.trace.txt`, producing
-60 result rows per trace (120 data rows total): 20 configurations for each
-of the three replacement policies (LRU, FIFO, MRU). The script prints a completion
-message for each trace, a final message reporting the CSV destination,
-number of rows written or appended, and run timestamp, and one line stating
-the assumed hit time and miss penalty.
+The default run uses both `ls.trace.txt` and `gcc.trace.txt` and produces 60
+rows per trace (120 rows total): 20 configurations for each of the three
+replacement policies (LRU, FIFO, and MRU).  The script prints a message as
+each trace finishes, then the CSV location, the number of rows written or
+appended, and the run timestamp, and finally the assumed hit time and miss
+penalty.
 
-### Step 3. Select Other Traces or an Output File (Optional)
+### Step 3. Choose Other Traces or an Output File (Optional)
 
-Repeat `--trace` to specify multiple input files. Explicit trace selections
-replace the default pair; they do not add to it. Use `--output` to select a
-CSV destination. The destination's parent folder must already exist.
+With no options, the script reads `ls.trace.txt` and `gcc.trace.txt` from its
+own folder and appends to `experiment_results.csv`.
 
-No option is required: with no options the script reads `ls.trace.txt` and
-`gcc.trace.txt` beside it and appends to `experiment_results.csv`. Add
-`--output` only to keep a separate results file, or when
-`experiment_results.csv` was made by an earlier version of the script (see
-Step 4). For example, to run the default traces into a separate file:
+Use `--output` to keep results in a separate file, or when
+`experiment_results.csv` came from an earlier version of the script (see
+Step 4).  The output file's folder must already exist.  For example:
 
 ```bash
 python3 run_experiments.py --output experiment_results_mru.csv
 ```
 
-Add `--trace` only for traces other than the default pair or stored elsewhere.
-For example, if the decompressed traces are in a `memory_traces` subfolder:
+Use `--trace` for other traces or traces stored elsewhere, and repeat it for
+each file.  Any `--trace` option replaces the default pair.  For example, to select a different trace from the project root:
 
 **Linux or Git Bash**
 
 ```bash
-python3 run_experiments.py --trace memory_traces/ls.trace.txt --trace memory_traces/gcc.trace.txt --output experiment_results.csv
+python3 run_experiments.py --trace naive_dgemm.trace.txt --output experiment_results_naive.csv
 ```
 
 **Windows PowerShell**
 
 ```powershell
-python run_experiments.py --trace memory_traces/ls.trace.txt --trace memory_traces/gcc.trace.txt --output experiment_results.csv
+python run_experiments.py --trace naive_dgemm.trace.txt --output experiment_results_naive.csv
 ```
 
 **VS Code**
 
-Use the corresponding Linux/Git Bash or PowerShell command in the integrated
-terminal. Quote paths that contain spaces. Explicit relative paths are
-resolved from the terminal's current working directory.
+Use the Linux/Git Bash or PowerShell command in the integrated terminal.  Put
+quotes around paths that contain spaces.  Relative paths start from the
+terminal's current folder.
 
-### Step 4. Locate and Open the Results
+### Step 4. Find and Open the Results
 
-By default, the script writes **`experiment_results.csv`** beside
-`run_experiments.py`, regardless of the terminal's working directory. Open
-that file in VS Code, Excel, or another CSV-compatible application. If
-`--output` was specified, open the file at that location instead.
+By default, the script writes **`experiment_results.csv`** in the same folder
+as `run_experiments.py`, whichever folder the terminal is in.  Open it in VS
+Code, Excel, or another program that reads CSV files.  If you used `--output`,
+open that file instead.
 
-Each successful default run appends 120 data rows to the CSV. Earlier rows are
-kept, never overwritten. A new or empty
-file receives a header first. The first column, `run_timestamp`, records the
-local start time of the run (`YYYY-MM-DD HH:MM:SS`). All rows from the same
-invocation share that timestamp. Filter or group by the timestamp to separate
-runs rather than treating accumulated rows as one experiment.
+Each default run adds 120 rows to the end of the CSV and keeps all earlier
+rows.  A new or empty file gets a header row first.  The first column,
+`run_timestamp`, records the local start time of the run
+(`YYYY-MM-DD HH:MM:SS`), and every row from the same run shares it.  Filter or
+group by `run_timestamp` to separate runs.
 
-The script writes 30 columns, including a `run_timestamp` column. A CSV made
-by an earlier version of the script has fewer columns, so the script will not
-append to it and leaves it unchanged. Rename or delete the older file, or
-choose another `--output` path.
+The script writes 30 columns and requires the exact current header in the
+same order before appending. A header mismatch, including an older layout,
+stops the run before simulation and preserves the existing file.  Rename or delete the older file, or choose another `--output`
+path.
 
 ### Step 5. Change the Timing Assumptions (Optional)
 
 The assignment gives no hit time or miss penalty, so the script assumes
-**1 ns per hit** and a **100 ns miss penalty**. These are assumptions, not
-measurements. To use other values:
+**1 ns per hit** and a **100 ns miss penalty**.  These are assumed values.  To
+use different ones:
 
 ```bash
 python3 run_experiments.py --hit-ns 2 --miss-penalty-ns 60
 ```
 
-In Windows PowerShell, use `python` in place of `python3`. The values used
-are written in every row (`hit_time_ns`, `miss_penalty_ns`), so each result
-shows which assumptions produced it.
+In Windows PowerShell, use `python` in place of `python3`.  Every row records
+the values used (`hit_time_ns` and `miss_penalty_ns`), so each result shows
+which assumptions produced it.
 
 ## Experiment Methodology
 
 ### Experimental Design
 
-The sensitivity study uses a one-factor-at-a-time (OFAT) design around a
-**32 KB, 8-way, 64-byte** baseline. Every sweep is repeated for every
-replacement policy the simulator supports (currently LRU, FIFO, and MRU), so each
-policy can be compared across every parameter. Write-back and write
-allocation remain constant throughout the study. Cache capacities use
-1 KB = 1024 bytes.
+The experiments change one factor at a time (OFAT, one-factor-at-a-time)
+around a **32 KB, 8-way, 64-byte** baseline.  Every sweep runs once for each
+replacement policy the simulator supports (currently LRU, FIFO, and MRU), so
+the policies can be compared across every parameter.  Every configuration is
+write-back with write allocation.  Cache capacities use 1 KB = 1024 bytes.
 
 | Sweep | Values | Fixed settings | Rows per policy |
 | --- | --- | --- | ---: |
@@ -757,74 +774,71 @@ allocation remain constant throughout the study. Cache capacities use
 | **Total per policy** | | | **20** |
 | **Total per trace (3 policies)** | | | **60** |
 
-The cache-size sweep is also the number-of-blocks sweep. Block size and ways
-stay fixed, so only the block count changes: from 16 blocks at 1 KB to
-524,288 blocks at 32,768 KB. The `total_blocks` and `num_sets` columns record
-both values directly. The block-size sweep also changes the block count, but
-it changes block size at the same time, so its results cannot be attributed
-to block count alone.
+The cache-size sweep also varies the number of blocks.  Block size and ways
+stay fixed, so only the block count changes, from 16 blocks at 1 KB to 524,288
+blocks at 32,768 KB.  The `total_blocks` and `num_sets` columns record both
+values.  The block-size sweep also changes the block count, but it changes
+the block size at the same time, so its results reflect both changes
+together.
 
 The fully associative configuration has one set with all 512 cache lines
-(32 × 1024 / 64). The baseline occurs once in each sweep of each policy, so
-60 result rows do not mean 60 unique parameter combinations. The `sweep`
-column identifies the experimental category. To compare policies, match rows
-with the same trace, cache size, ways, and block size. All three policies
-must produce identical results in a direct-mapped cache because each set contains
-only one possible victim.
+(32 × 1024 / 64).  The baseline appears once in each sweep for each policy,
+so the 60 rows include repeated configurations; the `sweep` column shows which
+experiment each row belongs to.  To compare policies, match rows with the same
+trace, cache size, ways, and block size.  In a direct-mapped cache, all three
+policies must give identical results, because each set has only one possible
+victim.
 
 ### Memory Trace Processing
 
-For each selected memory trace, the experiment runner:
+For each memory trace, the experiment runner:
 
-1. Creates an independent, initially empty `Cache` object for each valid
-   experimental configuration, with separate geometry, replacement order,
-   dirty bits, and counters.
-2. Opens the uncompressed trace and reads it sequentially, one line at a time.
-3. Parses each record once with `trace_parser.parse_line()`. The operation
-   and data memory address are extracted; the PC field is not interpreted.
-   Malformed records, including negative memory addresses, are counted and
-   skipped before any cache access occurs.
-4. Sends each valid access to every cache object in its original trace order.
-   Accesses are handed over in groups of 50,000 so that the time each cache
-   spends can be measured separately. Each object independently determines the block, set, tag, hit or miss,
-   replacement order, dirty state, and write-back events. All configurations
-   process the same access sequence, but their outcomes may differ.
-5. Collects exact hit, miss, write-back, and skipped-record counts after the
-   end of the trace, calculates miss rates, and creates one CSV row per
-   requested configuration.
-6. Repeats the process with a new collection of empty caches for the next
-   trace. Cache contents and counters never carry over between traces.
+1. Creates a separate, empty `Cache` object for each valid configuration, each
+   with its own geometry, replacement order, dirty bits, and counters.
+2. Opens the uncompressed trace and reads it one line at a time.
+3. Parses each record once with `trace_parser.parse_line()`, extracting the
+   operation and data address.  Malformed records, including negative
+   addresses, are counted and skipped before any cache access.
+4. Sends each valid access to every cache object in the original trace order.
+   Accesses are passed along in groups of 50,000 so that each cache's time can
+   be measured separately.  Each cache works out its own block, set, tag, hit
+   or miss, replacement order, dirty state, and write-backs.  Every cache sees
+   the same accesses, and their results can differ.
+5. After the trace ends, collects the exact hit, miss, write-back, and skipped
+   counts, calculates the miss rates, and writes one CSV row per
+   configuration.
+6. Starts the next trace with a new set of empty caches, so contents and
+   counters start fresh for every trace.
 
-This lockstep approach reads and parses each trace once instead of rereading
-it for every configuration. The cache objects are updated sequentially, not
-by parallel threads. Memory usage depends on the cache objects held in memory,
-not on retaining the entire trace. Invalid custom geometries are reported as
-`skipped_invalid` rows with explanatory reasons.
+Reading and parsing each trace once for all configurations saves rereading it
+for every cache.  The caches are updated one after another in a single
+thread.  Memory use depends on the cache objects and the current parsed-record chunk
+(of up to 50,000 valid accesses).  Invalid custom geometries appear as `skipped_invalid`
+rows with an explanation.
 
-### Measurement and Results
+### Measurements
 
-The primary performance metric is the cache miss rate:
+The main performance measure is the cache miss rate:
 
 ```text
 valid accesses = hits + misses
 miss rate (%)  = misses / valid accesses * 100
 ```
 
-Skipped records and write-back events are excluded from the denominator.
-The simulator uses a documented zero-rate convention for empty traces. CSV
-miss rates retain the available floating-point precision; exact integer
-counts remain the authoritative measurements. Write-backs count dirty
-blocks evicted during the simulation, not dirty blocks left resident at
-trace completion.
+Skipped records and write-backs are left out of the denominator.  An empty
+trace reports a miss rate of zero.  CSV miss rates keep full floating-point
+precision, and the exact integer counts are the authoritative measurements.
+Write-backs count dirty blocks evicted during the run; dirty blocks still in
+the cache when the trace ends are left out.
 
 ### Timing Model and Timing Measurements
 
-A memory trace records which addresses were accessed, not how long each
-access took. The timing columns therefore fall into two groups.
+A memory trace records operation types and accessed addresses. Timing
+information comes from explicit assumptions and measurements of the simulator.  The timing columns fall into two groups.
 
-**Assumed model (not measured).** The assignment gives no hit time or miss
-penalty. The script assumes a 1 ns hit time and a 100 ns miss penalty unless
-`--hit-ns` and `--miss-penalty-ns` say otherwise:
+**Assumed model.** The assignment gives no hit time or miss penalty.  The
+script assumes a 1 ns hit time and a 100 ns miss penalty unless `--hit-ns` and
+`--miss-penalty-ns` set other values:
 
 ```text
 AMAT (ns)             = hit time + miss rate * miss penalty
@@ -832,27 +846,26 @@ estimated memory time = accesses * AMAT
                       = accesses * hit time + misses * miss penalty
 ```
 
-`amat_ns` is the average memory access time and `estimated_memory_ms` is the
-total in milliseconds. Both follow directly from the miss counts and the two
-assumed numbers, so they rank configurations exactly as the miss rate does
-for one trace. They estimate time spent on memory accesses only. They are
-not real program execution time: a trace has no information about
-instruction execution, and the model ignores write-back cost and any
-difference in hit time between cache geometries. Both columns are blank when
-a trace has no valid accesses.
+`amat_ns` is the average memory access time, and `estimated_memory_ms` is the
+total in milliseconds.  Both come directly from the miss counts and the two
+assumed values. For one trace with fixed assumptions and a positive miss
+penalty, they rank configurations in the same order as the miss rate. A zero
+miss penalty gives every configuration the same modeled memory time.  They estimate time spent on memory accesses only.
+The model uses a constant hit time and miss penalty. Full program timing
+requires instruction timing, write-back costs, and geometry-dependent
+latencies beyond this model.  Both columns are
+blank for a trace with no valid accesses.
 
-**Measured simulator time.** `config_seconds` is the time the Python
-simulator spent in the cache access calls of that one configuration,
-excluding file reading and parsing. It can show whether one policy or
-geometry is more work for the simulator. It does not describe the traced
-program or real cache hardware, and it varies with the computer and with
-other programs running at the time, so compare values only within one run.
+**Measured simulator time.** `config_seconds` is the time the Python simulator
+spent in one configuration's cache access calls, excluding file reading and
+parsing.  It shows how much work each policy or geometry takes for the
+simulator.  It describes the simulator itself, and it varies with the computer
+and whatever else is running, so compare these values only within one run.
 
-`run_seconds` measures the entire batch for one trace, including cache
-construction, file reading, parsing, and simulation. The same time is
-repeated in all rows for that batch. Do not add these repeated values or
-interpret them as timings for individual configurations. CSV writing is
-outside that measured interval.
+`run_seconds` is the total time for one trace's batch, including cache
+creation, file reading, parsing, and simulation.  Every row in that batch
+repeats the same value, so it describes the batch as a whole.  Writing the
+CSV happens after the timed interval.
 
 ### CSV Result Columns
 
@@ -860,11 +873,11 @@ outside that measured interval.
 | --- | --- |
 | `run_timestamp` | Local start date and time shared by all rows in one run |
 | `trace_file` | Input trace filename |
-| `sweep` | Experimental factor |
+| `sweep` | Experiment the row belongs to |
 | `cache_size_kb` | Cache capacity in KB |
 | `cache_size_bytes` | Cache capacity in bytes |
 | `ways` | Number of cache lines per set |
-| `associativity` | Human-readable associativity label |
+| `associativity` | Readable associativity label |
 | `block_size_bytes` | Bytes per cache line |
 | `total_blocks` | Number of cache lines (cache size / block size) |
 | `num_sets` | Number of sets (total blocks / ways) |
@@ -874,53 +887,95 @@ outside that measured interval.
 | `accesses` | Number of valid memory accesses |
 | `hits` | Number of cache hits |
 | `misses` | Number of cache misses |
-| `miss_rate_percent` | Miss rate as a percentage, without two-decimal formatting |
+| `miss_rate_percent` | Miss rate as a percentage, at full precision |
 | `writebacks` | Number of dirty-line evictions |
 | `skipped_lines` | Number of malformed records |
-| `hit_time_ns` | Assumed time for a hit, in nanoseconds |
+| `hit_time_ns` | Assumed hit time, in nanoseconds |
 | `miss_penalty_ns` | Assumed extra time for a miss, in nanoseconds |
 | `amat_ns` | Average memory access time under those assumptions |
 | `estimated_memory_ms` | Accesses × AMAT, in milliseconds; an estimate of memory time only |
 | `timing_model_note` | Reminder that the model values are assumed |
 | `config_seconds` | Measured simulator time in this configuration's cache access calls |
-| `config_timing_scope` | Description of what `config_seconds` covers |
-| `run_seconds` | Elapsed time for the entire trace batch |
-| `timing_scope` | Description of the shared timing interval |
-| `batch_configurations` | Number of requested configurations in the batch |
-| `skip_reason` | Explanation of invalid geometry, if applicable |
+| `config_timing_scope` | What `config_seconds` covers |
+| `run_seconds` | Elapsed time for the whole trace batch |
+| `timing_scope` | What `run_seconds` covers |
+| `batch_configurations` | Number of configurations in the batch |
+| `skip_reason` | Explanation of invalid geometry, if any |
 
 ### Interpretation and Limitations
 
-Compare miss rates within the same trace and sweep to isolate the effect of
-the tested factor. The lowest observed miss rate identifies the best
-configuration among those tested, not a globally optimal cache. Miss rates
-and dirty-line evictions do not directly measure actual CPU execution time,
-cache latency, hardware cost, or energy consumption. The `amat_ns` and
-`estimated_memory_ms` columns are estimates from assumed values, and
-`config_seconds` times the simulator itself; none of them is a measurement
-of the traced program.
+Compare miss rates within the same trace and sweep to see the effect of the
+factor being tested.  The lowest miss rate found identifies the best
+configuration among those tested.  Miss rates and write-back counts leave out
+CPU execution time, cache latency, hardware cost, and energy use.  The
+`amat_ns` and `estimated_memory_ms` columns are estimates built on assumed
+values, and `config_seconds` times the simulator itself.  Their scope is modeled memory-access time or measured simulator time.
 
-Memory trace records do not specify access sizes. The simulator treats each
-valid record as a single access to the cache line containing its address,
-including in the block-size sweep. This is consistent with the assignment's
-single-line-access assumption, but smaller experimental blocks could span
-an actual access whose size is unknown. The experiment does not model such
-cross-line accesses.
+Trace records supply an operation and an address for each access.  The simulator treats each valid
+record as one access to the cache line that contains its address, including in
+the block-size sweep.  This matches the assignment's assumption that each
+access stays within one cache line.  With small experimental blocks, a real
+access might span two lines. Modeling that case would require access-size
+information beyond the supplied record format.
 
-The experiment tool's summaries and CSV output remain separate from the
-required single-line output of `cache_sim.py` and `run_sim.sh`.
+The experiment runner's summaries and CSV output are separate from the
+one-line output of `cache_sim.py` and `run_sim.sh`.
+
+## Experiment Results Summary
+
+John reported 600 data rows plus one header in his local
+`experiment_results.csv` after five default runs of 120 rows each. The four
+uploaded runs have identical hit, miss, and write-back counts, matching a
+fresh local verification with the current code. The fifth run is confirmed
+by his reported line count; its measurements await independent inspection.  The traces contain
+254,651 valid accesses (`ls`, 1 skipped line) and 371,307 valid accesses
+(`gcc`, 13 skipped lines).
+
+Miss rates (%) at the 32 KB, 8-way, 64-byte baseline:
+
+| Trace | LRU | FIFO | MRU |
+| --- | ---: | ---: | ---: |
+| `ls.trace.txt` | 2.19 | 2.41 | 9.48 |
+| `gcc.trace.txt` | 1.91 | 2.07 | 7.95 |
+
+Main results:
+
+- **Cache size.**  Under LRU, the miss rate falls from 15.97% (`ls`) and
+  11.46% (`gcc`) at 1 KB to 1.60% and 1.30% at 256 KB.  From 1024 KB on, it
+  stays at 1.59% and 1.29% for all three policies.  These remaining misses
+  are first accesses to each block.
+- **Associativity.**  Under LRU, moving from direct-mapped to 2-way gives the
+  largest gain (3.16% to 2.52% for `ls`, 2.90% to 2.06% for `gcc`).  Past
+  8 ways, the rate changes by less than 0.05 percentage points.  MRU rises
+  with associativity, to 53.73% and 54.91% when fully associative.
+- **Block size.**  Under LRU, larger blocks lower the miss rate across the
+  whole tested range, from 6.34% at 16 bytes to 1.16% at 256 bytes (`ls`)
+  and from 5.56% to 0.93% (`gcc`).
+- **Replacement policy.**  At the baseline, FIFO misses about 10% more often
+  than LRU on `ls` and 8% more often on `gcc`.  MRU misses about 4 times as
+  often as LRU on both traces.
+- **Write-backs.**  Under LRU, dirty evictions fall from 11,623 (`ls`) and
+  12,875 (`gcc`) at 1 KB to zero at 1024 KB and above.
+- **Best configuration tested.**  32 KB, 8-way, 256-byte blocks, LRU: 1.16%
+  for `ls` and 0.93% for `gcc`.  The study changes one factor at a time, so
+  this is the best configuration among those tested.
 
 ## Repository and Packaging Notes
 
-- Keep memory traces in the project root when running the documented commands;
-  no `memory_traces` directory is required. Explicit trace paths may be used
-  instead.
-- `.gitattributes` preserves LF endings for `*.sh`. It does not set executable
-  permission. Git must record `run_sim.sh` as mode `100755` for direct Linux
-  execution after checkout.
-- `.venv`, `__pycache__`, editor settings, and generated artifacts are local
-  files rather than simulator source.
-- `experiment_results.csv` is generated by experiment runs and accumulates
-  every run's rows. Its presence is not evidence by itself that the default
-  trace measurements have completed; check `run_timestamp` for the runs it
-  contains.
+- Keep memory traces in the project root when running the documented
+  commands, or give explicit trace paths.
+- `.gitattributes` keeps LF line endings for `*.sh` files.  Executable
+  permission is set separately: Git must record `run_sim.sh` as mode `100755`
+  so it runs directly on Linux after checkout.
+- `.venv`, `__pycache__`, editor settings, and other generated files stay
+  local to each computer.
+- `experiment_results.csv` is created by experiment runs and collects every
+  run's rows.  Check its `run_timestamp` values to see which runs it contains.
+- Keep `experiment_results.csv` closed in Excel while experiments run, and
+  build tables and charts in a separate `.xlsx` file.  Saving the CSV from
+  Excel can change timestamp formatting and numerical precision. In the
+  uploaded first run, `2026-12-07 21:44:55` became `12/7/2026 21:44`, and
+  some rates were shortened to eight decimal places. Appending remains
+  possible when the exact current header is preserved, but timestamps can
+  then contain mixed formats. View the CSV without saving changes, and
+  prepare tables and charts in a separate workbook.
