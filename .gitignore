@@ -221,7 +221,7 @@ __marimo__/
 # Memory trace files
 traces/
 memory_traces/
-
+experiments/
 # Python virtual environment
 #  Exclude the .venv folder from Git because it contains local Python executables,
 #   installed packages, and computer-specific paths that should not be shared.

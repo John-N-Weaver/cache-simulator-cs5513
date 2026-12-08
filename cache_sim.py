@@ -106,7 +106,7 @@ def main():
         diagnostic line to stderr after successful processing.
     """
     parser = argparse.ArgumentParser(description="LRU/FIFO/MRU write-back cache simulator")
-    parser.add_argument("trace", help="path to a plain-text memory trace file")
+    parser.add_argument("--trace", help="path to a plain-text memory trace file")
 
     # Section: Expose experiment settings without changing ordinary defaults
     # Capacities are expressed in KB to match the provided reference examples.
