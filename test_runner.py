@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Verifies run_tests.py without invoking or modifying cache_sim.py or run_sim.sh.
 The tests use small synthetic unittest suites and isolated temporary logs to
@@ -20,12 +20,12 @@ Run with: python3 run_tests.py test_runner
 
 import io
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from py34_compat import read_text, run_process, write_text
 import run_tests
 
 
@@ -52,7 +52,7 @@ class TestTimedRunner(unittest.TestCase):
              patch.object(run_tests, "append_run") as save:
             code = run_tests.run_tests(["chosen_test"], stream=io.StringIO())
         self.assertEqual(code, 0)
-        groups, result, elapsed = save.call_args.args[1:]
+        groups, result, elapsed = save.call_args[0][1:]
         self.assertEqual(groups, ["chosen_test"])
         self.assertEqual(result.testsRun, 1)
         self.assertAlmostEqual(elapsed, 0.600)
@@ -61,11 +61,11 @@ class TestTimedRunner(unittest.TestCase):
         """Each invocation needs its own measurement, including reruns."""
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "change_log.md"
-            log.write_text("Earlier changes\n", encoding="utf-8")
+            write_text(log, "Earlier changes\n", encoding="utf-8")
             for elapsed in (0.600, 1.250):
                 result = unittest.TextTestRunner(stream=io.StringIO()).run(sample_suite())
                 run_tests.append_run(log, ["sample"], result, elapsed)
-            text = log.read_text(encoding="utf-8")
+            text = read_text(log, encoding="utf-8")
         self.assertTrue(text.startswith("Earlier changes\n"))
         self.assertEqual(text.count("- Tests run: 1\n"), 2)
         self.assertIn("- Elapsed wall-clock seconds: 0.600\n", text)
@@ -80,7 +80,7 @@ class TestTimedRunner(unittest.TestCase):
                                   "loadTestsFromNames", return_value=sample_suite(kind)):
                     code = run_tests.run_tests(["sample"], log, io.StringIO())
                 self.assertEqual(code, 1)
-                text = log.read_text(encoding="utf-8")
+                text = read_text(log, encoding="utf-8")
                 self.assertIn("- Tests run: 1\n", text)
                 self.assertIn("- Result: FAIL\n", text)
                 self.assertIn("failures: 0" if kind == "error" else "Failures: 1",
@@ -100,7 +100,7 @@ class TestTimedRunner(unittest.TestCase):
                               "loadTestsFromNames", return_value=sample_suite("skip")):
                 code = run_tests.run_tests(["sample"], log, io.StringIO())
             self.assertEqual(code, 0)
-            text = log.read_text(encoding="utf-8")
+            text = read_text(log, encoding="utf-8")
             self.assertIn("- Result: PASS WITH SKIPS\n", text)
             self.assertIn("skipped: 1", text)
 
@@ -110,7 +110,7 @@ class TestTimedRunner(unittest.TestCase):
                           "loadTestsFromNames", return_value=unittest.TestSuite()), \
              patch.object(run_tests, "append_run") as save:
             self.assertEqual(run_tests.run_tests(["empty"], stream=io.StringIO()), 1)
-        self.assertEqual(save.call_args.args[2].testsRun, 0)
+        self.assertEqual(save.call_args[0][2].testsRun, 0)
 
     def test_log_write_errors_remain_visible(self):
         """An unwritable log cannot silently discard a measured result."""
@@ -130,12 +130,12 @@ class TestTimedRunner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "timing log.md"
             script = Path(__file__).resolve().with_name("run_tests.py")
-            result = subprocess.run(
+            result = run_process(
                 [sys.executable, str(script), "test_parser", "--log", str(log)],
-                cwd=folder, capture_output=True, text=True, check=False,
+                cwd=folder
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            text = log.read_text(encoding="utf-8")
+            text = read_text(log, encoding="utf-8")
             self.assertIn("- Tests run: 6\n", text)
             self.assertIn("- Result: PASS\n", text)
 

@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Unit tests for cache.py. Each test group isolates one cache invariant so a
 failure identifies the affected behavior and detects a later edit that
@@ -639,7 +639,7 @@ class TestGeometryExtensions(unittest.TestCase):
             self.assertFalse(cache.access(tag * stride))
         self.assertTrue(cache.access(0))
         self.assertFalse(cache.access(ways * stride))
-        self.assertEqual(list(cache.sets[0]), [*range(2, ways), 0, ways])
+        self.assertEqual(list(cache.sets[0]), list(range(2, ways)) + [0, ways])
         self.assertEqual((cache.hits, cache.misses), (1, ways + 1))
 
     def test_96kb_three_way(self):

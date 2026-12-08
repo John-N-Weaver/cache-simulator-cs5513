@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Nov 29, 2026
+Last updated: Dec 7, 2026
 
 Reports the exact measurements behind a cache miss rate for one trace. This
 diagnostic uses the unchanged trace parser, run_trace() processing loop, and
@@ -61,7 +61,8 @@ def summarize(trace_path, size_kb, ways, block_size):
         reconstruct these measurements.
     """
     cache = Cache(size_kb * 1024, ways, block_size)
-    with open(trace_path) as trace_file:
+    # str() lets a Path be opened on Python 3.4, whose open() needs text.
+    with open(str(trace_path)) as trace_file:
         skipped = run_trace(trace_file, cache)
 
     valid = cache.hits + cache.misses
@@ -84,7 +85,7 @@ def render(misses, valid):
         Render a miss count as a two-decimal percentage using the same numeric
         convention as cache_sim.py, including the zero-access convention.
     """
-    return f"{(misses / valid * 100) if valid else 0.0:.2f}"
+    return "{:.2f}".format((misses / valid * 100) if valid else 0.0)
 
 
 def build_report(summary, size_kb, ways, block_size, expected=None):
@@ -107,22 +108,24 @@ def build_report(summary, size_kb, ways, block_size, expected=None):
     valid = summary["valid"]
     misses = summary["misses"]
     lines = [
-        f"Valid accesses: {valid} (hits {summary['hits']}, misses {misses})",
-        f"Skipped lines: {summary['skipped']}",
-        f"Write-backs: {summary['writebacks']}",
-        f"Unrounded miss rate: {summary['rate']:.8f}%",
-        f"Simulator rendering: Cache miss rate: {summary['rate']:.2f}%",
-        (f"Skipped lines counted as accesses: {summary['rate_with_skipped']:.8f}% "
-         f"(renders {render(misses, valid + summary['skipped'])}%)"),
-        f"One fewer miss: {render(misses - 1, valid)}%   "
-        f"One more miss: {render(misses + 1, valid)}%",
+        "Valid accesses: {} (hits {}, misses {})".format(
+            valid, summary['hits'], misses),
+        "Skipped lines: {}".format(summary['skipped']),
+        "Write-backs: {}".format(summary['writebacks']),
+        "Unrounded miss rate: {:.8f}%".format(summary['rate']),
+        "Simulator rendering: Cache miss rate: {:.2f}%".format(summary['rate']),
+        ("Skipped lines counted as accesses: {:.8f}% (renders {}%)".format(
+             summary['rate_with_skipped'],
+             render(misses, valid + summary['skipped']))),
+        "One fewer miss: {}%   One more miss: {}%".format(
+            render(misses - 1, valid), render(misses + 1, valid)),
     ]
     if expected is not None:
         midpoint = float(expected) + 0.005
-        lines.append(f"Expected: {expected}%")
+        lines.append("Expected: {}%".format(expected))
         lines.append(
-            f"Rounding boundary {midpoint:.3f}%: {midpoint / 100 * valid:.3f} "
-            f"misses of {valid} accesses")
+            "Rounding boundary {:.3f}%: {:.3f} misses of {} accesses".format(
+                midpoint, midpoint / 100 * valid, valid))
         lines.append("Result: MATCH" if render(misses, valid) == expected
                      else "Result: DIFFERS")
     return "\n".join(lines)
@@ -147,9 +150,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     summary = summarize(args.trace, args.size_kb, args.ways, args.block_size)
-    print(f"Trace: {args.trace}")
-    print(f"Configuration: {args.size_kb} KB, {args.ways} ways, "
-          f"{args.block_size}-byte blocks")
+    print("Trace: {}".format(args.trace))
+    print("Configuration: {} KB, {} ways, {}-byte blocks".format(
+              args.size_kb, args.ways, args.block_size))
     print(build_report(summary, args.size_kb, args.ways, args.block_size,
                        args.expected))
     return 0

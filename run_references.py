@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Nov 29, 2026
+Last updated: Dec 7, 2026
 
 Compares selected supplied traces with the miss rates in the provided reference
 examples. Each check launches the unchanged cache_sim.py command-line interface
@@ -27,16 +27,19 @@ without preventing later selected checks from running.
 """
 
 import argparse
-from datetime import datetime, timezone
+from collections import OrderedDict
 from pathlib import Path
 import platform
-import subprocess
 import sys
 from time import perf_counter
+
+from py34_compat import absolute_path, run_process, utc_stamp
 
 
 ROOT = Path(__file__).resolve().parent
 
+# An OrderedDict keeps the checks in this order on Python 3.4, where a plain
+# dictionary has no fixed order.
 # The filenames, capacities, and expected rates reproduce the provided
 # examples exactly. The separate ls and gcc checks are not repeated here.
 REFERENCES = {
@@ -70,37 +73,55 @@ def check_reference(name, trace_dir, log_path, stream=None):
     output = sys.stdout if stream is None else stream
     filename, size_kb, expected = REFERENCES[name]
     command = [sys.executable, str(ROOT / "cache_sim.py"),
-               str(Path(trace_dir).resolve() / filename),
+               str(absolute_path(trace_dir) / filename),
                "--size-kb", str(size_kb), "--ways", "16", "--block-size", "64"]
     start = perf_counter()
     try:
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = run_process(command)
         stdout, stderr, code = result.stdout, result.stderr, result.returncode
     except OSError as error:
-        stdout, stderr, code = "", f"{type(error).__name__}: {error}", None
+        stdout, stderr, code = "", "{}: {}".format(type(error).__name__, error), None
     elapsed = perf_counter() - start
-    passed = code == 0 and stdout == f"Cache miss rate: {expected}%\n" and not stderr
+    passed = code == 0 and stdout == "Cache miss rate: {}%\n".format(expected) and not stderr
     status = "PASS" if passed else "FAIL"
     observed = stdout.strip() or "no stdout"
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = utc_stamp()
 
     # Section: Preserve each measurement before starting another trace
     # This count represents one reference comparison, not a unittest method.
     with Path(log_path).open("a", encoding="utf-8", newline="\n") as log:
         log.write(
-            f"\n\n### Automated reference check ({stamp})\n"
-            f"- Trace: {filename}\n- Trace directory: {Path(trace_dir).resolve()}\n"
-            f"- Environment: {platform.system()}, Python {platform.python_version()}\n"
-            f"- Configuration: {size_kb} KB, 16 ways, 64-byte blocks\n"
-            f"- Tests run: 1 reference trace check (not a unittest method)\n"
-            f"- Expected miss rate: {expected}%\n- Observed stdout: {observed}\n"
-            f"- Result: {status}\n- Exit status: {code}\n"
-            f"- Elapsed wall-clock seconds: {elapsed:.3f}\n"
-            "- Timing scope: simulator process startup and execution, excluding log writing.\n"
-            f"- stderr: {stderr.strip() or '(empty)'}\n"
+            "\n"
+            "\n"
+            "### Automated reference check ({})\n"
+            "- Trace: {}\n"
+            "- Trace directory: {}\n"
+            "- Environment: {}, Python {}\n"
+            "- Configuration: {} KB, 16 ways, 64-byte blocks\n"
+            "- Tests run: 1 reference trace check (not a unittest method)\n"
+            "- Expected miss rate: {}%\n"
+            "- Observed stdout: {}\n"
+            "- Result: {}\n"
+            "- Exit status: {}\n"
+            "- Elapsed wall-clock seconds: {:.3f}\n"
+            "- Timing scope: simulator process startup and execution, "
+            "excluding log writing.\n"
+            "- stderr: {}\n".format(
+                stamp,
+                filename,
+                absolute_path(trace_dir),
+                platform.system(),
+                platform.python_version(),
+                size_kb,
+                expected,
+                observed,
+                status,
+                code,
+                elapsed,
+                stderr.strip() or '(empty)')
         )
-    print(f"Reference {status}: {filename} | expected {expected}% | "
-          f"observed {observed} | {elapsed:.3f} seconds", file=output, flush=True)
+    print("Reference {}: {} | expected {}% | observed {} | {:.3f} seconds".format(
+              status, filename, expected, observed, elapsed), file=output, flush=True)
     if stderr:
         print(stderr, file=output, flush=True)
     return passed
@@ -124,12 +145,12 @@ def main(argv=None):
     names = args.traces or list(REFERENCES)
     for name in names:
         if name not in REFERENCES:
-            parser.error(f"unknown reference: {name}")
+            parser.error("unknown reference: {}".format(name))
     passed = 0
     for name in names:
         passed += check_reference(name, args.trace_dir, args.log)
-    print(f"Reference summary: {passed}/{len(names)} PASS, "
-          f"{len(names) - passed} FAIL")
+    print("Reference summary: {}/{} PASS, {} FAIL".format(
+              passed, len(names), len(names) - passed))
     return 0 if passed == len(names) else 1
 
 

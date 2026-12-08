@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Automates cache sensitivity analysis and writes exact measurements to a CSV
 file. This experiment command is separate from cache_sim.py and run_sim.sh, so
@@ -29,29 +29,46 @@ existing file has different columns, such as a CSV from an older version of
 this script, the run stops before simulating anything and leaves the file
 unchanged. Choose another --output path, or rename the old file, to continue.
 
-The design varies one factor at a time around a 32 KB, 8-way, 64-byte, LRU
-baseline:
+The design varies one factor at a time around a 32 KB, 8-way, 64-byte
+baseline, and repeats every sweep for every replacement policy that cache.py
+supports (the POLICIES tuple, currently LRU and FIFO):
 
 * cache size: 1, 4, 16, 32, 64, 256, 1024, 8192, and 32768 KB;
 * associativity: 1, 2, 4, 8, 16, and fully associative (all 512 baseline lines);
-* block size: 16, 32, 64, 128, and 256 bytes;
-* replacement policy: LRU and FIFO at each of the six associativity values.
+* block size: 16, 32, 64, 128, and 256 bytes.
 
-The first three sweeps use LRU. The replacement-policy sweep pairs LRU and
-FIFO at every associativity so the policy effect can be read across ways; its
-direct-mapped pair should match because a one-line set leaves one possible
-victim. The baseline appears once in each sweep, producing 32 rows per trace.
-A sweep column distinguishes the four baseline measurements. Each trace is read once
-and every valid access is sent to all valid cache objects in trace order.
-Exact integer counts and unrounded rates come directly from those objects,
-not from parsing the simulator's formatted output. Impossible custom cache
-geometries remain visible as skipped rows with explanatory reasons.
+That is 20 rows per policy, so 40 rows per trace with two policies. A policy
+added to POLICIES later receives the same 20 rows with no change here. The
+baseline appears once in each sweep of each policy; the sweep column tells
+those rows apart. The cache-size sweep is also the number-of-blocks sweep:
+block size and ways stay fixed, so only the block count changes. The
+total_blocks and num_sets columns record both values directly.
+
+Each trace is read once and every valid access is sent to all valid cache
+objects in trace order. Exact integer counts and unrounded rates come directly
+from those objects, not from parsing the simulator's formatted output.
+Impossible custom cache geometries remain visible as skipped rows with
+explanatory reasons.
+
+Timing columns, and what each one means:
+
+* hit_time_ns and miss_penalty_ns are assumptions, not measurements. A trace
+  contains no timing. The defaults are 1 ns and 100 ns; change them with
+  --hit-ns and --miss-penalty-ns. The values used are written in every row.
+* amat_ns is the average memory access time under those assumptions:
+  hit time + miss rate x miss penalty.
+* estimated_memory_ms is accesses x amat_ns, in milliseconds. It estimates
+  time spent on memory accesses only. It is not real program execution time.
+* config_seconds is measured: the time this simulator spent in the cache
+  access calls of that one configuration, excluding file reading and parsing.
+  It describes the Python simulator, not the traced program or real hardware.
+* run_seconds is measured: the whole batch for one trace, shared by its rows.
 """
 
 import argparse
 import csv
 import sys
-from dataclasses import dataclass
+from collections import namedtuple
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -70,61 +87,83 @@ SIZE_KB_SWEEP = (1, 4, 16, 32, 64, 256, 1024, 8192, 32768)
 WAYS_SWEEP = (1, 2, 4, 8, 16, "full")
 BLOCK_SIZE_SWEEP = (16, 32, 64, 128, 256)
 
+# Assumed timing model. The assignment gives no values, so these defaults are
+# assumptions that --hit-ns and --miss-penalty-ns can change.
+DEFAULT_HIT_NS = 1.0
+DEFAULT_MISS_PENALTY_NS = 100.0
+TIMING_MODEL_NOTE = ("assumed hit time and miss penalty; estimates memory "
+                     "access time only, not program execution time")
+CONFIG_TIMING_SCOPE = ("cache access calls for this configuration only; "
+                       "excludes file reading and parsing")
+# Accesses are parsed in chunks so each cache can be timed on its own while
+# the trace is still read only once and memory use stays bounded.
+CHUNK_ACCESSES = 50000
+
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"  # Excel reads this as a date and time.
 
 CSV_FIELDS = (
     "run_timestamp", "trace_file", "sweep", "cache_size_kb",
     "cache_size_bytes", "ways",
-    "associativity", "block_size_bytes", "replacement_policy", "write_policy",
+    "associativity", "block_size_bytes", "total_blocks", "num_sets",
+    "replacement_policy", "write_policy",
     "status", "accesses", "hits", "misses", "miss_rate_percent",
-    "writebacks", "skipped_lines", "run_seconds", "timing_scope",
+    "writebacks", "skipped_lines",
+    "hit_time_ns", "miss_penalty_ns", "amat_ns", "estimated_memory_ms",
+    "timing_model_note", "config_seconds", "config_timing_scope",
+    "run_seconds", "timing_scope",
     "batch_configurations", "skip_reason",
 )
 
 
-@dataclass(frozen=True)
-class Configuration:
-    """One fully resolved cache geometry and its sensitivity-sweep label."""
+class Configuration(namedtuple(
+        "Configuration",
+        "sweep size_kb ways block_size associativity policy")):
+    """
+    One fully resolved cache geometry and its sensitivity-sweep label.
 
-    sweep: str
-    size_kb: int
-    ways: int
-    block_size: int
-    associativity: str
-    policy: str = "LRU"
+    A namedtuple keeps each configuration unchangeable and usable as a
+    dictionary key on Python 3.4, which has no dataclasses. The fields are
+    sweep (text), size_kb, ways, block_size (whole numbers), associativity
+    (label text), and policy (text, LRU unless stated).
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, sweep, size_kb, ways, block_size, associativity,
+                policy="LRU"):
+        return super().__new__(cls, sweep, size_kb, ways, block_size,
+                               associativity, policy)
 
 
-def sensitivity_configurations():
+def sensitivity_configurations(policies=POLICIES):
     """
     Purpose:
-        Construct the 32 configurations used by the one-factor-at-a-time study.
+        Construct the one-factor-at-a-time study for every replacement policy.
+
+    Inputs:
+        policies - Policy names to study; defaults to every policy cache.py
+                   supports, so a newly added policy is included automatically.
 
     Returns:
-        Nine cache-size rows, six associativity rows, five block-size rows,
-        and twelve replacement-policy rows (LRU and FIFO at six
-        associativities). Parameters not under study remain at the declared
-        baseline.
+        For each policy, in order: nine cache-size rows, six associativity
+        rows, and five block-size rows (20 rows per policy). Parameters not
+        under study remain at the declared baseline.
     """
     configurations = []
-    for size_kb in SIZE_KB_SWEEP:
-        configurations.append(Configuration(
-            "cache_size", size_kb, BASELINE_WAYS, BASELINE_BLOCK_SIZE,
-            f"{BASELINE_WAYS}-way"))
-    for ways in WAYS_SWEEP:
-        resolved_ways, label = resolve_ways(ways)
-        configurations.append(Configuration(
-            "associativity", BASELINE_SIZE_KB, resolved_ways,
-            BASELINE_BLOCK_SIZE, label))
-    for block_size in BLOCK_SIZE_SWEEP:
-        configurations.append(Configuration(
-            "block_size", BASELINE_SIZE_KB, BASELINE_WAYS, block_size,
-            f"{BASELINE_WAYS}-way"))
-    for ways in WAYS_SWEEP:
-        resolved_ways, label = resolve_ways(ways)
-        for policy in POLICIES:
+    for policy in policies:
+        for size_kb in SIZE_KB_SWEEP:
             configurations.append(Configuration(
-                "replacement_policy", BASELINE_SIZE_KB, resolved_ways,
+                "cache_size", size_kb, BASELINE_WAYS, BASELINE_BLOCK_SIZE,
+                "{}-way".format(BASELINE_WAYS), policy))
+        for ways in WAYS_SWEEP:
+            resolved_ways, label = resolve_ways(ways)
+            configurations.append(Configuration(
+                "associativity", BASELINE_SIZE_KB, resolved_ways,
                 BASELINE_BLOCK_SIZE, label, policy))
+        for block_size in BLOCK_SIZE_SWEEP:
+            configurations.append(Configuration(
+                "block_size", BASELINE_SIZE_KB, BASELINE_WAYS, block_size,
+                "{}-way".format(BASELINE_WAYS), policy))
     return configurations
 
 
@@ -141,17 +180,41 @@ def resolve_ways(ways):
     """
     if ways == "full":
         return BASELINE_SIZE_KB * 1024 // BASELINE_BLOCK_SIZE, "fully associative"
-    return ways, f"{ways}-way"
+    return ways, "{}-way".format(ways)
+
+
+def timing_estimates(accesses, misses, hit_ns, miss_penalty_ns):
+    """
+    Purpose:
+        Apply the assumed timing model to exact access and miss counts.
+
+    Returns:
+        (amat_ns, estimated_memory_ms). AMAT is hit time plus miss rate times
+        miss penalty. The total is accesses times AMAT, written as
+        accesses x hit time + misses x miss penalty so it uses whole counts.
+        With no accesses there is no average, so both values are None.
+    """
+    if accesses == 0:
+        return None, None
+    amat_ns = hit_ns + misses / accesses * miss_penalty_ns
+    total_ns = accesses * hit_ns + misses * miss_penalty_ns
+    return amat_ns, total_ns / 1000000
 
 
 def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
-               batch_size, skip_reason=""):
+               batch_size, skip_reason="", hit_ns=DEFAULT_HIT_NS,
+               miss_penalty_ns=DEFAULT_MISS_PENALTY_NS, config_seconds=None):
     """
     Purpose:
         Convert one completed or invalid configuration into a reproducible CSV
-        record containing settings, exact counters, status, and timing scope.
+        record containing settings, exact counters, status, the assumed timing
+        model with its estimates, and both measured timing scopes.
     """
     valid = cache is not None
+    amat_ns = memory_ms = None
+    if valid:
+        amat_ns, memory_ms = timing_estimates(
+            cache.hits + cache.misses, cache.misses, hit_ns, miss_penalty_ns)
     return {
         "trace_file": trace_path.name,
         "sweep": configuration.sweep,
@@ -160,6 +223,10 @@ def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
         "ways": configuration.ways,
         "associativity": configuration.associativity,
         "block_size_bytes": configuration.block_size,
+        # A valid cache holds whole blocks in complete sets, so both
+        # divisions are exact.
+        "total_blocks": cache.num_sets * cache.ways if valid else "",
+        "num_sets": cache.num_sets if valid else "",
         "replacement_policy": configuration.policy,
         "write_policy": "write-back, write-allocate",
         "status": "ok" if valid else "skipped_invalid",
@@ -171,19 +238,32 @@ def result_row(trace_path, configuration, cache, skipped_lines, elapsed,
         "miss_rate_percent": repr(cache.miss_rate() * 100) if valid else "",
         "writebacks": cache.writebacks if valid else "",
         "skipped_lines": skipped_lines,
-        "run_seconds": f"{elapsed:.6f}",
-        # One trace read serves many caches, so the measured interval belongs
-        # to the whole batch rather than to an individual configuration.
-        "timing_scope": f"one trace across {batch_size} configurations",
+        "hit_time_ns": repr(hit_ns),
+        "miss_penalty_ns": repr(miss_penalty_ns),
+        "amat_ns": "" if amat_ns is None else repr(amat_ns),
+        "estimated_memory_ms": "" if memory_ms is None else repr(memory_ms),
+        "timing_model_note": TIMING_MODEL_NOTE,
+        "config_seconds": ("" if config_seconds is None
+                           else "{:.6f}".format(config_seconds)),
+        "config_timing_scope": CONFIG_TIMING_SCOPE if valid else "",
+        "run_seconds": "{:.6f}".format(elapsed),
+        # One trace read serves many caches, so this interval belongs to the
+        # whole batch rather than to an individual configuration.
+        "timing_scope": "one trace across {} configurations".format(batch_size),
         "batch_configurations": batch_size,
         "skip_reason": skip_reason,
     }
 
 
-def run_trace_batch(trace_path, configurations):
+def run_trace_batch(trace_path, configurations, hit_ns=DEFAULT_HIT_NS,
+                    miss_penalty_ns=DEFAULT_MISS_PENALTY_NS):
     """
     Purpose:
-        Read one trace once and simulate every valid configuration in lockstep.
+        Read one trace once, simulate every valid configuration, and time the
+        cache work of each configuration separately.
+
+    Inputs:
+        hit_ns, miss_penalty_ns - Assumed timing model for the AMAT columns.
 
     Returns:
         One result dictionary per requested configuration. Constructor
@@ -204,8 +284,22 @@ def run_trace_batch(trace_path, configurations):
                 policy=configuration.policy)
         except ValueError as error:
             invalid[configuration] = str(error)
+    seconds = dict.fromkeys(caches, 0.0)
+
+    def replay(chunk):
+        # Every cache receives the same accesses in trace order, so results
+        # match a single interleaved pass. Cache access stays outside the
+        # parser exception boundary so a cache defect cannot be reclassified
+        # as an invalid trace record.
+        for configuration, cache in caches.items():
+            access = cache.access
+            chunk_started = perf_counter()
+            for address, op in chunk:
+                access(address, op)
+            seconds[configuration] += perf_counter() - chunk_started
 
     skipped_lines = 0
+    chunk = []
     with trace_path.open() as trace_file:
         for line in trace_file:
             try:
@@ -213,16 +307,35 @@ def run_trace_batch(trace_path, configurations):
             except (ValueError, IndexError):
                 skipped_lines += 1
                 continue
-            # Cache access is outside the parser exception boundary so a cache
-            # defect cannot be reclassified as an invalid trace record.
-            for cache in caches.values():
-                cache.access(address, op)
+            chunk.append((address, op))
+            if len(chunk) >= CHUNK_ACCESSES:
+                replay(chunk)
+                chunk = []
+    replay(chunk)
 
     elapsed = perf_counter() - started
     return [result_row(trace_path, configuration, caches.get(configuration),
                        skipped_lines, elapsed, len(configurations),
-                       invalid.get(configuration, ""))
+                       invalid.get(configuration, ""), hit_ns,
+                       miss_penalty_ns, seconds.get(configuration))
             for configuration in configurations]
+
+
+def nonnegative_ns(text):
+    """
+    Purpose:
+        Parse a --hit-ns or --miss-penalty-ns value as a finite number of
+        nanoseconds that is zero or greater.
+    """
+    try:
+        value = float(text)
+    except ValueError:
+        value = float("nan")
+    if not 0 <= value < float("inf"):
+        raise argparse.ArgumentTypeError(
+            "{!r} must be a number of nanoseconds, zero or greater".format(
+                text))
+    return value
 
 
 def check_output(output_path):
@@ -246,9 +359,9 @@ def check_output(output_path):
         header = next(csv.reader(csv_file), [])
     if header != list(CSV_FIELDS):
         raise ValueError(
-            f"{path} has different columns than this version of "
+            "{} has different columns than this version of "
             "run_experiments.py writes. Use --output to choose another file, "
-            "or rename the existing file, then run again.")
+            "or rename the existing file, then run again.".format(path))
     return False
 
 
@@ -286,7 +399,7 @@ def write_csv(rows, output_path, run_timestamp=None):
         writer = csv.DictWriter(csv_file, fieldnames=CSV_FIELDS)
         if needs_header:
             writer.writeheader()
-        writer.writerows({**row, "run_timestamp": run_timestamp}
+        writer.writerows(dict(row, run_timestamp=run_timestamp)
                          for row in rows)
     return needs_header
 
@@ -299,12 +412,22 @@ def main(argv=None):
     Outputs:
         Prints one completion line per trace and one CSV destination summary.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--trace", action="append", type=Path,
                         help="trace path; repeat for multiple traces")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="CSV destination; results are appended "
                              "(default: beside this script)")
+    parser.add_argument("--hit-ns", type=nonnegative_ns,
+                        default=DEFAULT_HIT_NS,
+                        help="assumed time for a cache hit, in nanoseconds "
+                             "(default: %(default)s)")
+    parser.add_argument("--miss-penalty-ns", type=nonnegative_ns,
+                        default=DEFAULT_MISS_PENALTY_NS,
+                        help="assumed extra time for a cache miss, in "
+                             "nanoseconds (default: %(default)s)")
     args = parser.parse_args(argv)
     traces = args.trace or list(DEFAULT_TRACES)
     configurations = sensitivity_configurations()
@@ -316,19 +439,22 @@ def main(argv=None):
     try:
         check_output(args.output)
     except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print("Error: {}".format(error), file=sys.stderr)
         return 1
 
     rows = []
     for trace_path in traces:
-        batch = run_trace_batch(trace_path, configurations)
+        batch = run_trace_batch(trace_path, configurations, args.hit_ns,
+                                args.miss_penalty_ns)
         rows.extend(batch)
-        print(f"Completed {trace_path}: {len(batch)} configurations, "
-              f"{batch[0]['run_seconds']} seconds")
+        print("Completed {}: {} configurations, {} seconds".format(
+                  trace_path, len(batch), batch[0]['run_seconds']))
     new_file = write_csv(rows, args.output, run_timestamp)
     action = "Wrote" if new_file else "Appended"
-    print(f"{action} {len(rows)} rows to {args.output} "
-          f"(run {run_timestamp})")
+    print("{} {} rows to {} (run {})".format(
+              action, len(rows), args.output, run_timestamp))
+    print("Timing model (assumed, not measured): hit {:g} ns, miss penalty "
+          "{:g} ns".format(args.hit_ns, args.miss_penalty_ns))
     return 0
 
 

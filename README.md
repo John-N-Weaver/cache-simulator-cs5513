@@ -10,7 +10,7 @@ GitHub:       <https://github.com/John-N-Weaver/cache-simulator-cs5513>
 
 Created:      Nov 27, 2026
 
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 This document explains the simulator's purpose, Python environment, file
 organization, command-line interfaces, cache model, validation tools, reference
@@ -68,8 +68,13 @@ paths differ.
 
 ### Step 1. Verify the Python Version
 
-Python 3.14.10 was used for recent development. A compatible Python 3
-installation is sufficient for the standard-library features used here.
+The Fox servers run Python 3.4.3, so every file in this project is written to
+run on Python 3.4.3 and on newer versions. Python 3.14.10 was used for recent
+laptop development. Features added after Python 3.4, such as f-strings,
+`subprocess.run()`, and `dataclasses`, are deliberately not used; the small
+helpers in `py34_compat.py` stand in for them in the supporting tools and
+tests, and `test_compat.py` fails if a newer feature is added by mistake.
+The submitted simulator files do not import `py34_compat.py`.
 
 **Linux or Git Bash**
 
@@ -209,9 +214,11 @@ can report the same version.
 | `test_references.py` | Eight tests of reference settings, comparisons, failures, timing, selection, paths, and logging. |
 | `diagnose_trace.py` | Multi-line diagnostic showing exact counts, unrounded rates, denominator alternatives, and rounding boundaries. |
 | `test_diagnose.py` | Six tests comparing the diagnostic with independently calculated results and unchanged simulator stdout. |
-| `run_experiments.py` | One-factor-at-a-time sensitivity runner with exact-count CSV output and shared batch timing. |
-| `test_experiments.py` | Twenty tests of sweep values, fixed factors, the policy sweep, invalid geometry, exact counts, CSV appending and timestamps, and simulator-output isolation. |
+| `run_experiments.py` | One-factor-at-a-time sensitivity runner for every replacement policy, with exact-count CSV output, block and set counts, an assumed timing model (average memory access time), and per-configuration simulator timing. |
+| `test_experiments.py` | Twenty-seven tests of sweep values for every policy, fixed factors, invalid geometry, exact counts, block and set counts, the assumed timing model, per-configuration timing, CSV appending and timestamps, and simulator-output isolation. |
 | `test_runner.py` | Seven tests of timing, counts, append-only history, skips, failures, empty suites, and log errors. |
+| `py34_compat.py` | Standard-library helpers that replace features newer than Python 3.4 in the supporting tools and tests. Not imported by the submitted simulator files. |
+| `test_compat.py` | Nine tests of those helpers plus a scan that fails when any Python file uses a feature newer than Python 3.4. |
 | `.gitattributes` | Requires LF line endings for shell scripts. It does not set executable permission. |
 | `.gitignore` | Excludes generated Python files, local environments, editor state, and other non-source artifacts. |
 | `change_log.md` | Append-only project history containing decisions, edits, and verification records. |
@@ -455,13 +462,14 @@ trace deliverables.
 | `test_sim.py` | 28 | Trace order, skips, exception boundaries, rates, defaults, CLI, policy option, and output |
 | `test_wrapper.py` | 5 | Bash arguments, spaced paths, working directories, direct execution, and defaults |
 | `test_diagnose.py` | 6 | Exact diagnostic counts, rates, rounding, reports, and failures |
-| `test_experiments.py` | 20 | Sweep design, fixed factors, policy sweep, batches, invalid rows, CSV appending, and timestamps |
+| `test_experiments.py` | 27 | Sweep design for every policy, fixed factors, batches, invalid rows, block counts, timing model, CSV appending, and timestamps |
+| `test_compat.py` | 9 | Python 3.4 helper behavior, newer-feature source scan, and submission independence |
 | `test_references.py` | 8 | Reference runner comparisons, timing, selection, failures, and logs |
 | `test_runner.py` | 7 | Timed-runner measurements, statuses, history, skips, and failures |
 
-The six default groups contain 110 tests. `test_references` and `test_runner`
-are selectable additional groups containing 15 more tests, for a total of 125.
-To run all 125 tests using standard unittest discovery:
+The seven default groups contain 126 tests. `test_references` and `test_runner`
+are selectable additional groups containing 15 more tests, for a total of 141.
+To run all 141 tests using standard unittest discovery:
 
 ```bash
 python3 -m unittest discover
@@ -476,7 +484,7 @@ historical timing. `run_tests.py` does not import or modify the simulator's
 entry point. It uses the actual `unittest.TestResult`, not terminal-text
 parsing, to determine counts and outcomes.
 
-Run the default 110-test suite:
+Run the default 126-test suite:
 
 ```bash
 python3 run_tests.py
@@ -626,9 +634,10 @@ terminal's shell. The selected Python interpreter must be able to run the
 project's standard-library Python code.
 
 The default run evaluates both `ls.trace.txt` and `gcc.trace.txt`, producing
-32 result rows per trace (64 data rows total). The script prints a completion
-message for each trace and a final message reporting the CSV destination,
-number of rows written or appended, and run timestamp.
+40 result rows per trace (80 data rows total). The script prints a completion
+message for each trace, a final message reporting the CSV destination,
+number of rows written or appended, and run timestamp, and one line stating
+the assumed hit time and miss penalty.
 
 ### Step 3. Select Other Traces or an Output File (Optional)
 
@@ -663,37 +672,64 @@ By default, the script writes **`experiment_results.csv`** beside
 that file in VS Code, Excel, or another CSV-compatible application. If
 `--output` was specified, open the file at that location instead.
 
-Each successful default run appends 64 data rows to the CSV. A new or empty
+Each successful default run appends 80 data rows to the CSV. A new or empty
 file receives a header first. The first column, `run_timestamp`, records the
 local start time of the run (`YYYY-MM-DD HH:MM:SS`). All rows from the same
 invocation share that timestamp. Filter or group by the timestamp to separate
 runs rather than treating accumulated rows as one experiment.
 
-The script writes 21 columns, including a `run_timestamp` column.
+The script writes 30 columns, including a `run_timestamp` column. A CSV made
+by an earlier version of the script has fewer columns, so the script will not
+append to it and leaves it unchanged. Rename or delete the older file, or
+choose another `--output` path.
+
+### Step 5. Change the Timing Assumptions (Optional)
+
+The assignment gives no hit time or miss penalty, so the script assumes
+**1 ns per hit** and a **100 ns miss penalty**. These are assumptions, not
+measurements. To use other values:
+
+```bash
+python3 run_experiments.py --hit-ns 2 --miss-penalty-ns 60
+```
+
+In Windows PowerShell, use `python` in place of `python3`. The values used
+are written in every row (`hit_time_ns`, `miss_penalty_ns`), so each result
+shows which assumptions produced it.
 
 ## Experiment Methodology
 
 ### Experimental Design
 
 The sensitivity study uses a one-factor-at-a-time (OFAT) design around a
-**32 KB, 8-way, 64-byte, LRU** baseline. The replacement-policy sweep compares
-LRU and FIFO at each selected associativity. Write-back and write allocation
-remain constant throughout the study. Cache capacities use 1 KB = 1024 bytes.
+**32 KB, 8-way, 64-byte** baseline. Every sweep is repeated for every
+replacement policy the simulator supports (currently LRU and FIFO), so each
+policy can be compared across every parameter. Write-back and write
+allocation remain constant throughout the study. Cache capacities use
+1 KB = 1024 bytes.
 
-| Sweep | Values | Fixed settings | Rows per trace |
+| Sweep | Values | Fixed settings | Rows per policy |
 | --- | --- | --- | ---: |
-| Cache size | 1, 4, 16, 32, 64, 256, 1024, 8192, 32768 KB | 8 ways, 64 B blocks, LRU | 9 |
-| Associativity | 1, 2, 4, 8, 16, fully associative | 32 KB, 64 B blocks, LRU | 6 |
-| Block size | 16, 32, 64, 128, 256 B | 32 KB, 8 ways, LRU | 5 |
-| Replacement policy | LRU and FIFO at 1, 2, 4, 8, 16 ways and fully associative | 32 KB, 64 B blocks; ways fixed within each policy pair | 12 |
-| **Total** | | | **32** |
+| Cache size (number of blocks) | 1, 4, 16, 32, 64, 256, 1024, 8192, 32768 KB | 8 ways, 64 B blocks | 9 |
+| Associativity | 1, 2, 4, 8, 16, fully associative | 32 KB, 64 B blocks | 6 |
+| Block size | 16, 32, 64, 128, 256 B | 32 KB, 8 ways | 5 |
+| **Total per policy** | | | **20** |
+| **Total per trace (2 policies)** | | | **40** |
+
+The cache-size sweep is also the number-of-blocks sweep. Block size and ways
+stay fixed, so only the block count changes: from 16 blocks at 1 KB to
+524,288 blocks at 32,768 KB. The `total_blocks` and `num_sets` columns record
+both values directly. The block-size sweep also changes the block count, but
+it changes block size at the same time, so its results cannot be attributed
+to block count alone.
 
 The fully associative configuration has one set with all 512 cache lines
-(32 × 1024 / 64). The baseline occurs once in each sweep, and some other
-configurations repeat across sweeps. Therefore, 32 result rows do not mean
-32 unique parameter combinations. The `sweep` column identifies the
-experimental category. LRU and FIFO must produce identical results in a
-direct-mapped cache because each set contains only one possible victim.
+(32 × 1024 / 64). The baseline occurs once in each sweep of each policy, so
+40 result rows do not mean 40 unique parameter combinations. The `sweep`
+column identifies the experimental category. To compare policies, match rows
+with the same trace, cache size, ways, and block size. LRU and FIFO must
+produce identical results in a direct-mapped cache because each set contains
+only one possible victim.
 
 ### Memory Trace Processing
 
@@ -708,7 +744,8 @@ For each selected memory trace, the experiment runner:
    Malformed records, including negative memory addresses, are counted and
    skipped before any cache access occurs.
 4. Sends each valid access to every cache object in its original trace order.
-   Each object independently determines the block, set, tag, hit or miss,
+   Accesses are handed over in groups of 50,000 so that the time each cache
+   spends can be measured separately. Each object independently determines the block, set, tag, hit or miss,
    replacement order, dirty state, and write-back events. All configurations
    process the same access sequence, but their outcomes may differ.
 5. Collects exact hit, miss, write-back, and skipped-record counts after the
@@ -739,11 +776,42 @@ counts remain the authoritative measurements. Write-backs count dirty
 blocks evicted during the simulation, not dirty blocks left resident at
 trace completion.
 
+### Timing Model and Timing Measurements
+
+A memory trace records which addresses were accessed, not how long each
+access took. The timing columns therefore fall into two groups.
+
+**Assumed model (not measured).** The assignment gives no hit time or miss
+penalty. The script assumes a 1 ns hit time and a 100 ns miss penalty unless
+`--hit-ns` and `--miss-penalty-ns` say otherwise:
+
+```text
+AMAT (ns)             = hit time + miss rate * miss penalty
+estimated memory time = accesses * AMAT
+                      = accesses * hit time + misses * miss penalty
+```
+
+`amat_ns` is the average memory access time and `estimated_memory_ms` is the
+total in milliseconds. Both follow directly from the miss counts and the two
+assumed numbers, so they rank configurations exactly as the miss rate does
+for one trace. They estimate time spent on memory accesses only. They are
+not real program execution time: a trace has no information about
+instruction execution, and the model ignores write-back cost and any
+difference in hit time between cache geometries. Both columns are blank when
+a trace has no valid accesses.
+
+**Measured simulator time.** `config_seconds` is the time the Python
+simulator spent in the cache access calls of that one configuration,
+excluding file reading and parsing. It can show whether one policy or
+geometry is more work for the simulator. It does not describe the traced
+program or real cache hardware, and it varies with the computer and with
+other programs running at the time, so compare values only within one run.
+
 `run_seconds` measures the entire batch for one trace, including cache
-construction, file reading, and simulation. The same time is repeated in
-all rows for that batch. Do not add these repeated values or interpret them
-as timings for individual configurations. CSV writing is outside that
-measured interval.
+construction, file reading, parsing, and simulation. The same time is
+repeated in all rows for that batch. Do not add these repeated values or
+interpret them as timings for individual configurations. CSV writing is
+outside that measured interval.
 
 ### CSV Result Columns
 
@@ -757,6 +825,8 @@ measured interval.
 | `ways` | Number of cache lines per set |
 | `associativity` | Human-readable associativity label |
 | `block_size_bytes` | Bytes per cache line |
+| `total_blocks` | Number of cache lines (cache size / block size) |
+| `num_sets` | Number of sets (total blocks / ways) |
 | `replacement_policy` | LRU or FIFO |
 | `write_policy` | Write-back, write-allocate |
 | `status` | `ok` or `skipped_invalid` |
@@ -766,6 +836,13 @@ measured interval.
 | `miss_rate_percent` | Miss rate as a percentage, without two-decimal formatting |
 | `writebacks` | Number of dirty-line evictions |
 | `skipped_lines` | Number of malformed records |
+| `hit_time_ns` | Assumed time for a hit, in nanoseconds |
+| `miss_penalty_ns` | Assumed extra time for a miss, in nanoseconds |
+| `amat_ns` | Average memory access time under those assumptions |
+| `estimated_memory_ms` | Accesses × AMAT, in milliseconds; an estimate of memory time only |
+| `timing_model_note` | Reminder that the model values are assumed |
+| `config_seconds` | Measured simulator time in this configuration's cache access calls |
+| `config_timing_scope` | Description of what `config_seconds` covers |
 | `run_seconds` | Elapsed time for the entire trace batch |
 | `timing_scope` | Description of the shared timing interval |
 | `batch_configurations` | Number of requested configurations in the batch |
@@ -777,7 +854,10 @@ Compare miss rates within the same trace and sweep to isolate the effect of
 the tested factor. The lowest observed miss rate identifies the best
 configuration among those tested, not a globally optimal cache. Miss rates
 and dirty-line evictions do not directly measure actual CPU execution time,
-cache latency, hardware cost, or energy consumption.
+cache latency, hardware cost, or energy consumption. The `amat_ns` and
+`estimated_memory_ms` columns are estimates from assumed values, and
+`config_seconds` times the simulator itself; none of them is a measurement
+of the traced program.
 
 Memory trace records do not specify access sizes. The simulator treats each
 valid record as a single access to the cache line containing its address,

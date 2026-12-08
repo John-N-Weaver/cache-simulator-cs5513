@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Nov 29, 2026
+Last updated: Dec 7, 2026
 
 Integration tests for run_sim.sh and the default cache configuration reached
 through that wrapper. The suite launches the actual Bash script with temporary
@@ -31,9 +31,10 @@ that wrapper behavior was not verified in that environment.
 
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import unittest
+
+from py34_compat import run_process, write_text
 
 
 @unittest.skipUnless(shutil.which("bash"), "Bash is required for wrapper tests")
@@ -62,10 +63,10 @@ class TestWrapper(unittest.TestCase):
             secondary PermissionError from replacing the actual test result.
         """
         root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root, True)
+        self.addCleanup(shutil.rmtree, str(root), True)
         source = Path(__file__).resolve().parent
         for name in ("run_sim.sh", "cache_sim.py", "cache.py", "trace_parser.py"):
-            shutil.copy2(source / name, root / name)
+            shutil.copy2(str(source / name), str(root / name))
         folder = root / "working folder"
         folder.mkdir()
         return folder
@@ -81,9 +82,8 @@ class TestWrapper(unittest.TestCase):
             absolute Windows path. Argument lists preserve each trace path as
             a distinct subprocess argument rather than relying on shell text.
         """
-        return subprocess.run(
-            ["bash", "../run_sim.sh", *arguments], cwd=folder,
-            capture_output=True, text=True, check=False,
+        return run_process(
+            ["bash", "../run_sim.sh"] + list(arguments), cwd=folder
         )
 
     def test_one_trace_path_with_spaces_from_another_folder(self):
@@ -100,7 +100,7 @@ class TestWrapper(unittest.TestCase):
         """
         folder = self.make_folder()
         trace = Path(folder) / "memory trace.txt"
-        trace.write_text(
+        write_text(trace, 
             "0x1000: R 0x00\n0x1004: R 0x00\n0x1008: W 0x40\n",
             encoding="utf-8",
         )
@@ -133,17 +133,19 @@ class TestWrapper(unittest.TestCase):
         """
         folder = self.make_folder()
         trace = folder / "direct trace.txt"
-        trace.write_text(
+        write_text(trace, 
             "0x1000: R 0x00\n0x1004: R 0x00\n0x1008: W 0x40\n",
             encoding="utf-8",
         )
         runner = folder.parent / "check_direct.sh"
-        runner.write_bytes(
-            b'#!/bin/bash\nexec ./run_sim.sh "working folder/direct trace.txt"\n'
-        )
-        result = subprocess.run(
+        with runner.open("wb") as raw:
+            raw.write(
+                b'#!/bin/bash\nexec ./run_sim.sh '
+                b'"working folder/direct trace.txt"\n'
+            )
+        result = run_process(
             ["bash", runner.name],
-            cwd=folder.parent, capture_output=True, text=True, check=False,
+            cwd=folder.parent
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "Cache miss rate: 66.67%\n")
@@ -156,7 +158,7 @@ class TestWrapper(unittest.TestCase):
         """
         folder = self.make_folder()
         trace = Path(folder) / "trace.txt"
-        trace.write_text("0x1000: R 0x00\n", encoding="utf-8")
+        write_text(trace, "0x1000: R 0x00\n", encoding="utf-8")
         for extras in (("extra",), ("--size-kb", "32")):
             with self.subTest(extras=extras):
                 result = self.run_wrapper(folder, trace.name, *extras)
@@ -180,8 +182,8 @@ class TestWrapper(unittest.TestCase):
         trace = Path(folder) / "default configuration trace.txt"
         accesses = [("R", tag) for tag in range(16)]
         accesses += [("W", 0), ("R", 16), ("R", 0), ("R", 1)]
-        trace.write_text(
-            "".join(f"0x1000: {op} 0x{tag * 65536:x}\n" for op, tag in accesses),
+        write_text(trace, 
+            "".join("0x1000: {} 0x{:x}\n".format(op, tag * 65536) for op, tag in accesses),
             encoding="utf-8",
         )
         result = self.run_wrapper(folder, trace.name)

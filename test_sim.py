@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Unit and integration tests for cache_sim.py. The suite verifies that valid
 records reach the cache exactly once and in trace order, malformed records
@@ -26,8 +26,7 @@ Run with: python3 test_sim.py -v
 """
 
 import io
-from contextlib import redirect_stderr, redirect_stdout
-import subprocess
+from contextlib import redirect_stdout
 import sys
 import tempfile
 from pathlib import Path
@@ -36,6 +35,7 @@ from unittest.mock import patch
 
 from cache import Cache
 from cache_sim import main, run_trace
+from py34_compat import redirect_stderr, run_process, write_text
 
 
 class TestRunTrace(unittest.TestCase):
@@ -78,7 +78,7 @@ class TestRunTrace(unittest.TestCase):
         cache = RecordingCache()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "lru_sequence.trace.txt"
-            path.write_text(text, encoding="utf-8")
+            write_text(path, text, encoding="utf-8")
             with path.open(encoding="utf-8") as stream:
                 skipped = run_trace(stream, cache)
 
@@ -299,7 +299,7 @@ class TestCornerCaseTraces(unittest.TestCase):
         # directory removes the trace after the check.
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corner.trace.txt"
-            path.write_text(text, encoding="utf-8")
+            write_text(path, text, encoding="utf-8")
             with path.open(encoding="utf-8") as stream:
                 skipped = run_trace(stream, cache)
         self.assertEqual(skipped, 0)
@@ -373,8 +373,8 @@ class TestDefaultConfiguration(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "configuration trace.txt"
-            trace.write_text(text, encoding="utf-8")
-            with patch("sys.argv", ["cache_sim.py", str(trace), *flags]), \
+            write_text(trace, text, encoding="utf-8")
+            with patch("sys.argv", ["cache_sim.py", str(trace)] + list(flags)), \
                     patch("cache_sim.Cache", side_effect=observe_cache), \
                     redirect_stdout(stdout), redirect_stderr(stderr):
                 main()
@@ -386,7 +386,7 @@ class TestDefaultConfiguration(unittest.TestCase):
     @staticmethod
     def colliding_reads(tags):
         """Use the default set-0 stride: 1024 sets times 64 bytes = 65536."""
-        return "".join(f"0x1000: R 0x{tag * 65536:x}\n" for tag in tags)
+        return "".join("0x1000: R 0x{:x}\n".format(tag * 65536) for tag in tags)
 
     def test_default_capacity_is_one_mib_with_16_ways(self):
         """No flags must construct a 1,048,576-byte, 16-way cache."""
@@ -400,10 +400,10 @@ class TestDefaultConfiguration(unittest.TestCase):
 
     def test_default_cache_promotes_hits_and_evicts_true_lru(self):
         """The default cache must protect tag 0 after its hit."""
-        text = self.colliding_reads([*range(16), 0, 16])
+        text = self.colliding_reads(list(range(16)) + [0, 16])
         _, cache, output = self.simulate_entry(text)
         self.assertEqual((cache.hits, cache.misses), (1, 17))
-        self.assertEqual(list(cache.sets[0]), [*range(2, 16), 0, 16])
+        self.assertEqual(list(cache.sets[0]), list(range(2, 16)) + [0, 16])
         self.assertNotIn(1, cache.sets[0])
         self.assertEqual(output, "Cache miss rate: 94.44%\n")
 
@@ -445,9 +445,9 @@ class TestCommandLine(unittest.TestCase):
     """Check exact user-facing output, optional diagnostics, and fatal failures."""
 
     def run_program(self, path, *flags):
-        return subprocess.run(
+        return run_process(
             [sys.executable, str(Path(__file__).with_name("cache_sim.py")),
-             str(path), *flags], capture_output=True, text=True, check=False)
+             str(path)] + list(flags))
 
     def test_native_python_preserves_trace_path_with_spaces(self):
         """A native Python launch must preserve the same path as the wrapper.
@@ -461,7 +461,7 @@ class TestCommandLine(unittest.TestCase):
             folder = Path(root) / "trace folder"
             folder.mkdir()
             trace = folder / "memory trace.txt"
-            trace.write_text(
+            write_text(trace, 
                 "0x1000: R 0x00\n0x1004: R 0x00\n0x1008: W 0x40\n",
                 encoding="utf-8",
             )
@@ -476,7 +476,7 @@ class TestCommandLine(unittest.TestCase):
             trace = Path(folder) / "trace.txt"
             # A misses, A hits, B misses under the unchanged defaults.
             # Distinct PCs ensure the percentage comes from memory addresses.
-            trace.write_text(
+            write_text(trace, 
                 "0x1000: R 0x00\n0x1004: R 0x00\n0x1008: W 0x40\n",
                 encoding="utf-8",
             )
@@ -489,7 +489,7 @@ class TestCommandLine(unittest.TestCase):
     def test_count_hidden_by_default(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "trace.txt"
-            trace.write_text("PC R 0x40\nbroken\nPC W 0x40\n#eof\n")
+            write_text(trace, "PC R 0x40\nbroken\nPC W 0x40\n#eof\n")
             result = self.run_program(trace)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "Cache miss rate: 50.00%\n")
@@ -499,7 +499,7 @@ class TestCommandLine(unittest.TestCase):
         # Two bad lines must not change the one miss and one hit.
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "trace.txt"
-            trace.write_text("PC R 0x40\nbroken\nPC W 0x40\n#eof\n")
+            write_text(trace, "PC R 0x40\nbroken\nPC W 0x40\n#eof\n")
             result = self.run_program(trace, "--show-skipped")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "Cache miss rate: 50.00%\n")
@@ -510,7 +510,7 @@ class TestCommandLine(unittest.TestCase):
         # blocks they share one line, giving M, H, H and a 33.33% miss rate.
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "trace.txt"
-            trace.write_text("PC R 0x00\nPC R 0x40\nPC R 0x00\n")
+            write_text(trace, "PC R 0x00\nPC R 0x40\nPC R 0x00\n")
             result = self.run_program(trace, "--block-size", "128")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "Cache miss rate: 33.33%\n")
@@ -523,9 +523,9 @@ class TestCommandLine(unittest.TestCase):
         # The final block 0 access hits under LRU and misses under FIFO.
         # LRU: 17 misses / 19 accesses = 89.47%.
         # FIFO: 18 misses / 19 accesses = 94.74%.
-        blocks = [*range(16), 0, 16, 0]
+        blocks = list(range(16)) + [0, 16, 0]
         trace = Path(folder) / "policy.trace.txt"
-        trace.write_text("".join(f"PC R 0x{b * 64:x}\n" for b in blocks))
+        write_text(trace, "".join("PC R 0x{:x}\n".format(b * 64) for b in blocks))
         return trace
 
     def test_policy_flag_selects_fifo_replacement(self):
@@ -533,8 +533,8 @@ class TestCommandLine(unittest.TestCase):
             trace = self.fifo_contrast_trace(folder)
             base = ("--size-kb", "1", "--ways", "16")
             lru = self.run_program(trace, *base)
-            fifo = self.run_program(trace, *base, "--policy", "FIFO")
-            lowercase = self.run_program(trace, *base, "--policy", "fifo")
+            fifo = self.run_program(trace, *(base + ("--policy", "FIFO")))
+            lowercase = self.run_program(trace, *(base + ("--policy", "fifo")))
         self.assertEqual(lru.stdout, "Cache miss rate: 89.47%\n")
         self.assertEqual(fifo.stdout, "Cache miss rate: 94.74%\n")
         self.assertEqual(lowercase.stdout, "Cache miss rate: 94.74%\n")
@@ -552,7 +552,7 @@ class TestCommandLine(unittest.TestCase):
         """Real CLI input accepts all requested geometries and skips negatives."""
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / 'negative.trace.txt'
-            trace.write_text('PC R 0x0\nPC R -0x40\nPC W -1\nPC W 0x0\n')
+            write_text(trace, 'PC R 0x0\nPC R -0x40\nPC W -1\nPC W 0x0\n')
             for kb, ways in ((96, 3), (48, 6), (192, 12), (48, 8)):
                 with self.subTest(kb=kb, ways=ways):
                     result = self.run_program(trace, '--size-kb', str(kb),
@@ -574,7 +574,8 @@ class TestCommandLine(unittest.TestCase):
         # Force UTF-8 so this test is independent of the host's default encoding.
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "trace.txt"
-            trace.write_bytes(b"PC R 0x40\n\xff\n")
+            with trace.open("wb") as raw:
+                raw.write(b"PC R 0x40\n\xff\n")
             with trace.open(encoding="utf-8") as stream:
                 with self.assertRaises(UnicodeDecodeError):
                     run_trace(stream, Cache(1024, 16))

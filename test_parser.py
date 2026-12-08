@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Unit tests for trace_parser.py. The suite verifies that a well-formed
 "0xPC: R|W 0xADDRESS" record returns the operation and data memory address,
@@ -55,7 +55,7 @@ class TestParser(unittest.TestCase):
             for op in ('R', 'W'):
                 with self.subTest(text=text, op=op):
                     with self.assertRaises(ValueError):
-                        parse_line(f'PC {op} {text}')
+                        parse_line("PC {} {}".format(op, text))
 
     def test_zero_address_remains_valid(self):
         """Zero is the lower valid boundary, not a malformed negative value."""

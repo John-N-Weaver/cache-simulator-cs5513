@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Coordinates command-line argument processing, streaming trace input, cache
 simulation, optional skipped-line diagnostics, and final miss-rate formatting.
@@ -111,11 +111,13 @@ def main():
     # Section: Expose experiment settings without changing ordinary defaults
     # Capacities are expressed in KB to match the provided reference examples.
     parser.add_argument("--size-kb", type=int, default=DEFAULT_SIZE_KB,
-                        help=f"cache size in KB (default {DEFAULT_SIZE_KB} = 1 MB)")
+                        help="cache size in KB (default {} = 1 MB)".format(
+                                 DEFAULT_SIZE_KB))
     parser.add_argument("--ways", type=int, default=DEFAULT_WAYS,
-                        help=f"associativity (default {DEFAULT_WAYS})")
+                        help="associativity (default {})".format(DEFAULT_WAYS))
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE,
-                        help=f"block size in bytes (default {BLOCK_SIZE})")
+                        help="block size in bytes (default {})".format(
+                                 BLOCK_SIZE))
     # str.upper lets "fifo" and "FIFO" select the same policy.
     parser.add_argument("--policy", type=str.upper, choices=POLICIES,
                         default="LRU",
@@ -133,12 +135,12 @@ def main():
 
     # Section: Keep diagnostics separate from the simulator result
     if args.show_skipped:
-        print(f"Skipped lines: {skipped_lines}", file=sys.stderr)
+        print("Skipped lines: {}".format(skipped_lines), file=sys.stderr)
 
     # Section: Format only at the output boundary
     # The cache retains an unrounded fraction; this line alone converts it to
     # a percentage and rounds it to exactly two decimal places.
-    print(f"Cache miss rate: {cache.miss_rate() * 100:.2f}%")
+    print("Cache miss rate: {:.2f}%".format(cache.miss_rate() * 100))
 
 
 if __name__ == "__main__":

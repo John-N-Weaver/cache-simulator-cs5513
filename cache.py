@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 1, 2026
+Last updated: Dec 7, 2026
 
 Implements the set-associative cache used by the command-line simulator, the
 trace diagnostic, and the sensitivity-analysis tools. The module validates
@@ -80,7 +80,7 @@ def require_power_of_two(value, name):
         configuration from producing plausible but incorrect cache results.
     """
     if value < 1 or value & (value - 1):
-        raise ValueError(f"{name} must be a positive power of two")
+        raise ValueError("{} must be a positive power of two".format(name))
 
 
 def count_sets(cache_size, ways, block_size=BLOCK_SIZE):
@@ -195,7 +195,8 @@ class Cache:
             Raises ValueError for an unsupported policy or invalid geometry.
         """
         if policy not in POLICIES:
-            raise ValueError(f"policy must be one of {', '.join(POLICIES)}")
+            raise ValueError("policy must be one of {}".format(
+                                 ', '.join(POLICIES)))
         self.policy = policy
         self.ways = ways
         self.block_size = block_size

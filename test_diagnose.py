@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Nov 29, 2026
+Last updated: Dec 7, 2026
 
 Tests diagnose_trace.py, the standalone diagnostic utility that explains the
 measurements behind a miss rate. The diagnostic report must reproduce the same
@@ -25,13 +25,13 @@ Run with: python3 test_diagnose.py -v
 
 import io
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import diagnose_trace
+from py34_compat import run_process, write_text
 
 # Three valid accesses: miss, hit, then a write miss to a second block.
 # Two malformed lines must be skipped, not counted as accesses.
@@ -45,7 +45,7 @@ TRACE = ("0x100: R 0x00\n"
 class TestDiagnoseTrace(unittest.TestCase):
     def write_trace(self, folder):
         trace = Path(folder) / "hand trace.txt"
-        trace.write_text(TRACE, encoding="utf-8")
+        write_text(trace, TRACE, encoding="utf-8")
         return trace
 
     def test_counts_and_rates_match_hand_calculation(self):
@@ -98,7 +98,7 @@ class TestDiagnoseTrace(unittest.TestCase):
                      "--block-size", "64", "--expected", "66.67"])
         self.assertEqual(status, 0)
         text = out.getvalue()
-        self.assertIn(f"Trace: {trace}", text)
+        self.assertIn("Trace: {}".format(trace), text)
         self.assertIn("Configuration: 1 KB, 1 ways, 64-byte blocks", text)
         self.assertIn("Result: MATCH", text)
 
@@ -106,11 +106,10 @@ class TestDiagnoseTrace(unittest.TestCase):
         """The diagnostic must not change the simulator's user-facing stdout."""
         with tempfile.TemporaryDirectory() as folder:
             trace = self.write_trace(folder)
-            result = subprocess.run(
+            result = run_process(
                 [sys.executable, str(Path(diagnose_trace.__file__).parent
                                      / "cache_sim.py"), str(trace),
-                 "--size-kb", "1", "--ways", "1", "--block-size", "64"],
-                capture_output=True, text=True)
+                 "--size-kb", "1", "--ways", "1", "--block-size", "64"])
         self.assertEqual(result.stdout, "Cache miss rate: 66.67%\n")
         self.assertEqual(result.stderr, "")
 
