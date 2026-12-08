@@ -1740,3 +1740,43 @@ Mutation-check counts and durations were not recorded.
 - Result: PASS
 - Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
 - Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T03:01:36+00:00)
+- Test groups: test_cache, test_compat
+- Environment: Windows, Python 3.14.10
+- Tests run: 63
+- Elapsed wall-clock seconds: 0.213
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T03:02:57+00:00)
+- Test groups: test_parser, test_cache, test_sim, test_wrapper, test_diagnose, test_experiments, test_compat
+- Environment: Windows, Python 3.14.10
+- Tests run: 135
+- Elapsed wall-clock seconds: 6.640
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T03:06:11+00:00)
+- Test groups: test_sim, test_experiments, test_compat
+- Environment: Windows, Python 3.14.10
+- Tests run: 65
+- Elapsed wall-clock seconds: 3.403
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T03:07:45+00:00)
+- Test groups: test_parser, test_cache, test_sim, test_wrapper, test_diagnose, test_experiments, test_compat
+- Environment: Windows, Python 3.14.10
+- Tests run: 136
+- Elapsed wall-clock seconds: 8.010
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.

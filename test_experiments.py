@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Tests run_experiments.py with small traces whose results are calculated before
 execution. The suite verifies every cache-size, associativity, and block-size
@@ -60,7 +60,7 @@ class TestSensitivityDesign(unittest.TestCase):
     def test_every_policy_runs_every_sweep_with_the_same_values(self):
         """Each policy gets its own cache-size, way, and block-size sweep."""
         rows = experiments.sensitivity_configurations()
-        for policy in ("LRU", "FIFO"):
+        for policy in ("LRU", "FIFO", "MRU"):
             mine = [c for c in rows if c.policy == policy]
             self.assertEqual(len(mine), 20)
             self.assertEqual(
@@ -73,12 +73,12 @@ class TestSensitivityDesign(unittest.TestCase):
                 [c.block_size for c in mine if c.sweep == "block_size"],
                 [16, 32, 64, 128, 256])
 
-    def test_forty_rows_include_one_baseline_per_sweep_per_policy(self):
+    def test_sixty_rows_include_one_baseline_per_sweep_per_policy(self):
         rows = experiments.sensitivity_configurations()
-        self.assertEqual(len(rows), 40)
+        self.assertEqual(len(rows), 60)
         self.assertEqual({c.sweep for c in rows},
                          {"cache_size", "associativity", "block_size"})
-        for policy in ("LRU", "FIFO"):
+        for policy in ("LRU", "FIFO", "MRU"):
             baseline = [c for c in rows
                         if c.size_kb == 32 and c.ways == 8
                         and c.block_size == 64 and c.policy == policy]
@@ -160,26 +160,24 @@ class TestExperimentExecution(unittest.TestCase):
                          [(2, 1, 1)] * 4)
 
     def test_policy_rows_record_policy_and_differ_on_reuse(self):
-        # 1 KB, 16-way, 64 B blocks: one set with 16 lines. Blocks 0-15 fill
-        # it, block 0 hits, block 16 misses, and block 0 is read again.
-        # LRU: the hit protects block 0, block 16 evicts block 1, and the
-        # final read hits (2 hits, 17 misses).
-        # FIFO: block 16 evicts block 0, so the final read misses
-        # (1 hit, 18 misses).
+        # Fill 16 lines, hit 0, insert 16, then reuse 0 and 16.
+        # LRU protects 0: 3 hits, 17 misses. FIFO loses 0: 2 hits,
+        # 18 misses. MRU loses 0 and then 16: 1 hit, 19 misses.
         configurations = [
             experiments.Configuration("test", 1, 16, 64, "16-way", "LRU"),
             experiments.Configuration("test", 1, 16, 64, "16-way", "FIFO"),
+            experiments.Configuration("test", 1, 16, 64, "16-way", "MRU"),
         ]
-        blocks = list(range(16)) + [0, 16, 0]
+        blocks = list(range(16)) + [0, 16, 0, 16]
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "policy.trace.txt"
             write_text(trace, "".join("0x1: R 0x{:x}\n".format(b * 64) for b in blocks),
                              encoding="utf-8")
             rows = experiments.run_trace_batch(trace, configurations)
         self.assertEqual([row["replacement_policy"] for row in rows],
-                         ["LRU", "FIFO"])
+                         ["LRU", "FIFO", "MRU"])
         self.assertEqual([(row["hits"], row["misses"]) for row in rows],
-                         [(2, 17), (1, 18)])
+                         [(3, 17), (2, 18), (1, 19)])
 
     def test_csv_round_trip_keeps_exact_settings_counts_and_timing_scope(self):
         configuration = experiments.Configuration("test", 1, 1, 64, "1-way")
@@ -200,7 +198,7 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertEqual(saved[0]["timing_scope"],
                          "one trace across 1 configurations")
 
-    def test_one_cli_command_runs_all_forty_rows_and_writes_csv(self):
+    def test_one_cli_command_runs_all_sixty_rows_and_writes_csv(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "short.trace.txt"
             output = Path(folder) / "results.csv"
@@ -213,8 +211,8 @@ class TestExperimentExecution(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with output.open(newline="", encoding="utf-8") as stream:
                 rows = list(csv.DictReader(stream))
-        self.assertEqual(len(rows), 40)
-        self.assertIn("Wrote 40 rows", result.stdout)
+        self.assertEqual(len(rows), 60)
+        self.assertIn("Wrote 60 rows", result.stdout)
         self.assertTrue(all(row["accesses"] == "3" for row in rows))
 
     def test_append_keeps_earlier_rows_and_writes_one_header(self):
@@ -284,7 +282,7 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertEqual(saved[0]["misses"], "1")
 
     def test_cli_appends_runs_and_stops_early_on_mismatched_file(self):
-        """Verify two CLI runs give 80 rows, and a mismatch exits first."""
+        """Verify two CLI runs give 120 rows, and a mismatch exits first."""
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "short.trace.txt"
             output = Path(folder) / "results.csv"
@@ -299,9 +297,9 @@ class TestExperimentExecution(unittest.TestCase):
             with output.open(newline="", encoding="utf-8") as stream:
                 rows = list(csv.DictReader(stream))
             old_after = read_text(old, encoding="utf-8")
-        self.assertIn("Wrote 40 rows", runs[0].stdout)
-        self.assertIn("Appended 40 rows", runs[1].stdout)
-        self.assertEqual(len(rows), 80)
+        self.assertIn("Wrote 60 rows", runs[0].stdout)
+        self.assertIn("Appended 60 rows", runs[1].stdout)
+        self.assertEqual(len(rows), 120)
         self.assertEqual(runs[2].returncode, 1)
         self.assertNotIn("Completed", runs[2].stdout)
         self.assertIn("different columns", runs[2].stderr)
@@ -382,13 +380,14 @@ class TestExperimentExecution(unittest.TestCase):
 
     def test_chunked_replay_matches_hand_counts_across_chunk_boundaries(self):
         """Timing each cache per chunk must not change any policy's result."""
-        # Same reuse pattern as the policy test: LRU 2 hits and 17 misses,
-        # FIFO 1 hit and 18 misses. Chunks of 2 split the trace 10 times.
+        # Same reuse pattern as the policy test: LRU 3 hits/17 misses,
+        # FIFO 2 hits/18 misses, MRU 1 hit/19 misses, split into chunks of 2.
         configurations = [
             experiments.Configuration("test", 1, 16, 64, "16-way", "LRU"),
             experiments.Configuration("test", 1, 16, 64, "16-way", "FIFO"),
+            experiments.Configuration("test", 1, 16, 64, "16-way", "MRU"),
         ]
-        blocks = list(range(16)) + [0, 16, 0]
+        blocks = list(range(16)) + [0, 16, 0, 16]
         original = experiments.CHUNK_ACCESSES
         experiments.CHUNK_ACCESSES = 2
         try:
@@ -401,7 +400,7 @@ class TestExperimentExecution(unittest.TestCase):
         finally:
             experiments.CHUNK_ACCESSES = original
         self.assertEqual([(row["hits"], row["misses"]) for row in rows],
-                         [(2, 17), (1, 18)])
+                         [(3, 17), (2, 18), (1, 19)])
 
     def test_cli_assumption_options_reach_every_row_and_reject_negatives(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -420,10 +419,10 @@ class TestExperimentExecution(unittest.TestCase):
         self.assertIn("assumed, not measured", good.stdout)
         self.assertEqual({(r["hit_time_ns"], r["miss_penalty_ns"])
                           for r in rows}, {("2.0", "40.0")})
-        # One read is one miss: AMAT = 2 + 1 x 40 = 42 ns in all 40 rows.
+        # One read is one miss: AMAT = 2 + 1 x 40 = 42 ns in all 60 rows.
         self.assertEqual({r["amat_ns"] for r in rows}, {"42.0"})
         self.assertEqual(bad.returncode, 2)
-        self.assertEqual(len(rows), 40)
+        self.assertEqual(len(rows), 60)
 
     def test_default_simulator_stdout_is_still_exactly_one_line(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Automates cache sensitivity analysis and writes exact measurements to a CSV
 file. This experiment command is separate from cache_sim.py and run_sim.sh, so
@@ -31,13 +31,13 @@ unchanged. Choose another --output path, or rename the old file, to continue.
 
 The design varies one factor at a time around a 32 KB, 8-way, 64-byte
 baseline, and repeats every sweep for every replacement policy that cache.py
-supports (the POLICIES tuple, currently LRU and FIFO):
+supports (the POLICIES tuple, currently LRU, FIFO, and MRU):
 
 * cache size: 1, 4, 16, 32, 64, 256, 1024, 8192, and 32768 KB;
 * associativity: 1, 2, 4, 8, 16, and fully associative (all 512 baseline lines);
 * block size: 16, 32, 64, 128, and 256 bytes.
 
-That is 20 rows per policy, so 40 rows per trace with two policies. A policy
+That is 20 rows per policy, so 60 rows per trace with three policies. A policy
 added to POLICIES later receives the same 20 rows with no change here. The
 baseline appears once in each sweep of each policy; the sweep column tells
 those rows apart. The cache-size sweep is also the number-of-blocks sweep:

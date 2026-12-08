@@ -6,12 +6,12 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Unit tests for cache.py. Each test group isolates one cache invariant so a
 failure identifies the affected behavior and detects a later edit that
 regresses it. Collectively, the groups verify address arithmetic,
-geometry validation, placement, exact LRU replacement, FIFO replacement,
+geometry validation, placement, exact LRU replacement, FIFO and MRU replacement,
 dirty state, deferred write-back events, and miss-rate arithmetic.
 
   TestAddressMath: block offsets, set indices, tags, and set counts, including
@@ -29,6 +29,8 @@ dirty state, deferred write-back events, and miss-rate arithmetic.
                  exact dirty-eviction counts, and interaction with LRU.
   TestFIFO: arrival-order eviction, unchanged position on read and write
             hits, direct-mapped equivalence with LRU, and policy validation.
+  TestMRU: newest-use eviction, read/write promotion, insertion, dirty victims,
+           independent sets, direct-mapped equivalence, and general geometry.
 
   TestGeometryExtensions: capacities and ways that are not powers of two,
                           general set counts, and address arithmetic
@@ -618,6 +620,108 @@ class TestFIFO(unittest.TestCase):
 
         self.assertEqual(hits, [False, False, True, False, False, True])
         self.assertEqual((cache.hits, cache.misses), (2, 4))
+
+
+class TestMRU(unittest.TestCase):
+    """Verify most-recent-use eviction with hand-calculated small caches.
+
+    MRU shares LRU's recency order but evicts its opposite end. Each case
+    checks contents as well as counters, so FIFO or an insertion-only policy
+    cannot accidentally pass. These tests do not enable MRU in the CLI.
+    """
+
+    def test_read_and_write_hits_select_the_mru_victim(self):
+        """A/B/A/C evicts A under MRU, for either kind of A hit."""
+        for op in ("R", "W"):
+            with self.subTest(op=op):
+                cache = Cache(128, 2, policy="MRU")
+                self.assertFalse(cache.access(0))
+                self.assertFalse(cache.access(64))
+                self.assertTrue(cache.access(0, op))
+                self.assertEqual(list(cache.sets[0]), [1, 0])
+                self.assertFalse(cache.access(128))
+                self.assertEqual(list(cache.sets[0]), [1, 2])
+                self.assertEqual((cache.hits, cache.misses), (1, 3))
+                self.assertEqual(cache.writebacks, 1 if op == "W" else 0)
+
+    def test_new_allocation_is_most_recent_for_the_next_miss(self):
+        """A/B/C/D retains A, evicting B then newly loaded C."""
+        cache = Cache(128, 2, policy="MRU")
+        hits = [cache.access(a) for a in (0, 64, 128, 192)]
+        self.assertEqual(hits, [False, False, False, False])
+        self.assertEqual(list(cache.sets[0]), [0, 3])
+        self.assertEqual((cache.hits, cache.misses), (0, 4))
+
+    def test_dirty_mru_eviction_writes_back_once(self):
+        """Repeated writes and a read preserve dirty A until MRU evicts it."""
+        cache = Cache(128, 2, policy="MRU")
+        sequence = ((0, "R"), (64, "R"), (0, "W"),
+                    (0, "W"), (0, "R"), (128, "R"))
+        hits = [cache.access(a, op) for a, op in sequence]
+        self.assertEqual(hits, [False, False, True, True, True, False])
+        self.assertEqual(cache.writebacks, 1)
+        self.assertEqual(list(cache.sets[0].items()), [(1, False), (2, False)])
+        self.assertEqual((cache.hits, cache.misses), (3, 3))
+
+    def test_clean_victim_does_not_write_back_an_older_dirty_line(self):
+        """W A/R B/W C evicts clean B and allocates dirty C."""
+        cache = Cache(128, 2, policy="MRU")
+        for address, op in ((0, "W"), (64, "R"), (128, "W")):
+            self.assertFalse(cache.access(address, op))
+        self.assertEqual(cache.writebacks, 0)
+        self.assertEqual(list(cache.sets[0].items()), [(0, True), (2, True)])
+
+    def test_mru_order_is_independent_per_set(self):
+        """A/B and X/Y use separate recency and eviction decisions."""
+        cache = Cache(256, 2, policy="MRU")
+        for address in (0, 128, 64, 192):
+            self.assertFalse(cache.access(address))
+        self.assertTrue(cache.access(0))
+        self.assertEqual(list(cache.sets[0]), [1, 0])
+        self.assertEqual(list(cache.sets[1]), [0, 1])
+        self.assertFalse(cache.access(256))
+        self.assertEqual(list(cache.sets[0]), [1, 2])
+        self.assertEqual(list(cache.sets[1]), [0, 1])
+        self.assertFalse(cache.access(320))
+        self.assertEqual(list(cache.sets[1]), [0, 2])
+        self.assertEqual((cache.hits, cache.misses), (1, 6))
+
+    def test_direct_mapped_mru_matches_lru_and_fifo(self):
+        """With one way there is only one possible victim under any policy."""
+        for policy in ("LRU", "FIFO", "MRU"):
+            with self.subTest(policy=policy):
+                cache = Cache(64, 1, 16, policy=policy)
+                hits = [cache.access(a) for a in (0, 16, 0, 64, 0, 16)]
+                self.assertEqual(hits, [False, False, True, False, False, True])
+                self.assertEqual((cache.hits, cache.misses), (2, 4))
+
+    def test_three_sets_three_ways_use_the_same_mru_rule(self):
+        """Nine lines give three non-power-of-two sets with three ways each."""
+        cache = Cache(576, 3, policy="MRU")
+        self.assertEqual(cache.num_sets, 3)
+        hits = [cache.access(a) for a in (0, 192, 384, 0, 576)]
+        self.assertEqual(hits, [False, False, False, True, False])
+        self.assertEqual(list(cache.sets[0]), [1, 2, 3])
+        self.assertEqual([list(s) for s in cache.sets[1:]], [[], []])
+        self.assertEqual((cache.hits, cache.misses), (1, 4))
+
+    def test_default_cache_still_uses_lru(self):
+        """Adding MRU must not change a caller that omits the policy."""
+        cache = Cache(128, 2)
+        hits = [cache.access(a) for a in (0, 64, 0, 128)]
+        self.assertEqual(cache.policy, "LRU")
+        self.assertEqual(hits, [False, False, True, False])
+        self.assertEqual(list(cache.sets[0]), [0, 2])
+
+    def test_mru_rejects_invalid_geometry_and_negative_addresses(self):
+        """MRU uses the shared validation without mutating on bad access."""
+        with self.assertRaises(ValueError):
+            Cache(256, 3, policy="MRU")
+        cache = Cache(128, 2, policy="MRU")
+        with self.assertRaises(ValueError):
+            cache.access(-64, "W")
+        self.assertEqual(list(cache.sets[0]), [])
+        self.assertEqual((cache.hits, cache.misses, cache.writebacks), (0, 0, 0))
 
 
 class TestGeometryExtensions(unittest.TestCase):

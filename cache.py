@@ -6,15 +6,15 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Implements the set-associative cache used by the command-line simulator, the
 trace diagnostic, and the sensitivity-analysis tools. The module validates
 cache geometry, divides each memory address into a block offset, set index,
-and tag, applies exact Least Recently Used (LRU) or First-In, First-Out
-(FIFO) replacement, and models a write-back cache with write allocation on
-write misses. LRU is the default policy; FIFO supports replacement-policy
-experiments.
+and tag, applies Least Recently Used (LRU), First-In, First-Out (FIFO), or
+Most Recently Used (MRU) replacement, and models a write-back cache with
+write allocation on write misses. LRU remains the default. All three policies are available to direct cache
+callers, command-line choices, and automatic experiment sweeps.
 
 Memory is organized into fixed-size blocks. Every byte in one block shares a
 cache line, so an access to any byte in that block produces the same placement
@@ -31,13 +31,13 @@ need not be powers of two: a remainder selects the set and integer division
 supplies its tag.
 Capacity must still hold whole blocks and complete, equally sized sets.
 
-Each set stores its tags in an OrderedDict whose first entry is the next
-eviction candidate. A miss inserts the incoming tag at the end, and a full set
-evicts only its first tag. Under LRU, a hit moves its tag to the end, so the
-order runs from least to most recently used. Under FIFO, a hit leaves the order
-unchanged, so the order runs from oldest to newest arrival. Activity in one
+Each set stores its tags in an OrderedDict. A miss inserts the incoming tag
+at the end. Under LRU and MRU, a hit moves its tag to the end, so the order
+runs from least to most recently used. LRU evicts the first tag; MRU evicts
+the last tag before inserting the incoming block. Under FIFO, hits leave
+arrival order unchanged and eviction removes the first tag. Activity in one
 set cannot alter replacement order in another. In a direct-mapped cache each
-set holds one line, so LRU and FIFO produce identical results.
+set holds one line, so all three policies produce identical results.
 
 A write marks the resident or newly allocated block dirty. A read never sets
 or clears that state. A dirty block becomes clean when its pending update is
@@ -55,7 +55,8 @@ counts dirty evictions with writebacks; it does not model memory contents.
 from collections import OrderedDict
 
 BLOCK_SIZE = 64  # Default block size in bytes; experiments may override it.
-POLICIES = ("LRU", "FIFO")  # Supported replacement policies; LRU is the default.
+POLICIES = ("LRU", "FIFO", "MRU")  # Shared cache, CLI, and sweep choices.
+CACHE_POLICIES = POLICIES  # Preserve the direct-cache policy-list alias.
 
 
 def require_power_of_two(value, name):
@@ -170,10 +171,10 @@ def split_address(address, num_sets, block_size=BLOCK_SIZE):
 
 class Cache:
     """
-    A set-associative cache with LRU or FIFO replacement and write-back updates.
+    A set-associative cache with LRU, FIFO, or MRU and write-back updates.
 
     Each OrderedDict key is a tag and each value is its dirty bit. The first
-    item is the next eviction candidate and the last item is the newest entry:
+    item is the LRU/FIFO victim and the last item is the MRU victim:
     least to most recently used under LRU, oldest to newest arrival under
     FIFO. Counters record hits, misses, and dirty evictions throughout the
     trace.
@@ -188,16 +189,20 @@ class Cache:
             cache_size - Total capacity in bytes.
             ways       - Lines per set; one means direct-mapped.
             block_size - Bytes per line, defaulting to 64.
-            policy     - "LRU" (default) or "FIFO" replacement.
+            policy     - "LRU" (default), "FIFO", or "MRU" replacement.
 
         Outputs:
             Initializes one empty OrderedDict per set and three counters.
             Raises ValueError for an unsupported policy or invalid geometry.
         """
-        if policy not in POLICIES:
+        if policy not in CACHE_POLICIES:
             raise ValueError("policy must be one of {}".format(
-                                 ', '.join(POLICIES)))
+                                 ', '.join(CACHE_POLICIES)))
         self.policy = policy
+        # Prepare policy decisions once, rather than adding string comparisons
+        # to every access. LRU and MRU share recency updates, not their victim.
+        self._promote_hits = policy != "FIFO"
+        self._evict_last = policy == "MRU"
         self.ways = ways
         self.block_size = block_size
         self.num_sets = count_sets(cache_size, ways, block_size)
@@ -265,10 +270,10 @@ class Cache:
             self.hits += 1
 
             # Section: Apply the replacement policy's hit rule
-            # LRU records every read or write hit as the newest use. FIFO
+            # LRU and MRU record every read or write hit as the newest use. FIFO
             # keeps each tag at its arrival position, so eviction order
             # depends only on when blocks entered the set.
-            if self.policy == "LRU":
+            if self._promote_hits:
                 selected_set.move_to_end(tag)
             if is_write:
                 # A read deliberately leaves both clean and dirty states
@@ -279,9 +284,10 @@ class Cache:
 
         self.misses += 1
         if len(selected_set) >= self.ways:
-            # Section: Evict only the first entry in the selected set
-            # That entry is least recently used under LRU and oldest under FIFO.
-            _, was_dirty = selected_set.popitem(last=False)
+            # Section: Evict the selected policy's victim before allocation
+            # LRU/FIFO remove the first entry; MRU removes the most recent,
+            # last entry. The incoming block is not yet a possible victim.
+            _, was_dirty = selected_set.popitem(last=self._evict_last)
             if was_dirty:
                 # The deferred memory update occurs at dirty eviction. Repeated
                 # writes to that resident block still produce only this event.

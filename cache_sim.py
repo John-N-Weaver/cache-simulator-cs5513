@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Coordinates command-line argument processing, streaming trace input, cache
 simulation, optional skipped-line diagnostics, and final miss-rate formatting.
@@ -27,14 +27,14 @@ The module supports two uses:
 
 2. Configurable experiment command. Optional --size-kb, --ways, and
    --block-size settings vary the cache geometry, and --policy selects LRU
-   (default) or FIFO replacement for sensitivity analysis.
+   (default), FIFO, or MRU replacement for sensitivity analysis.
    --show-skipped reports malformed-line counts to standard error after a
    successful run. These options support investigation without changing the
    default one-line result used for an ordinary invocation.
 
 Usage:
     python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
-                           [--block-size N] [--policy {LRU,FIFO}]
+                           [--block-size N] [--policy {LRU,FIFO,MRU}]
                            [--show-skipped]
 
 run_trace() processes one record at a time and returns the number of malformed
@@ -105,7 +105,7 @@ def main():
         Writes one result line to stdout. With --show-skipped, also writes one
         diagnostic line to stderr after successful processing.
     """
-    parser = argparse.ArgumentParser(description="LRU/FIFO write-back cache simulator")
+    parser = argparse.ArgumentParser(description="LRU/FIFO/MRU write-back cache simulator")
     parser.add_argument("trace", help="path to a plain-text memory trace file")
 
     # Section: Expose experiment settings without changing ordinary defaults
@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE,
                         help="block size in bytes (default {})".format(
                                  BLOCK_SIZE))
-    # str.upper lets "fifo" and "FIFO" select the same policy.
+    # str.upper accepts lowercase policy names as well as uppercase.
     parser.add_argument("--policy", type=str.upper, choices=POLICIES,
                         default="LRU",
                         help="replacement policy (default LRU)")

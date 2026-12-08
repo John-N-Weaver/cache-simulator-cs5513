@@ -6,7 +6,7 @@ Project:      Cache Simulator
 Authors:      John N. Weaver and Diego Enriquez
 GitHub:       https://github.com/John-N-Weaver/cache-simulator-cs5513
 Created:      Nov 27, 2026
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 Unit and integration tests for cache_sim.py. The suite verifies that valid
 records reach the cache exactly once and in trace order, malformed records
@@ -17,7 +17,7 @@ are not hidden as invalid input.
 Additional groups verify valid-access miss-rate arithmetic, the zero-access
 convention, tiny-cache address and replacement sequences, default constructor
 settings, exact two-decimal stdout, optional stderr diagnostics, configurable
-block size, the FIFO replacement option, paths containing spaces, and fatal file/decoding errors. Expected
+block size, the FIFO and MRU replacement options, paths containing spaces, and fatal file/decoding errors. Expected
 outcomes are calculated independently from short input sequences before test
 execution. File-based fixtures exercise actual text iteration and parsing
 rather than substituting precomputed cache results.
@@ -539,6 +539,26 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(fifo.stdout, "Cache miss rate: 94.74%\n")
         self.assertEqual(lowercase.stdout, "Cache miss rate: 94.74%\n")
         self.assertEqual((fifo.returncode, fifo.stderr), (0, ""))
+
+    def test_policy_flag_selects_mru_with_uppercase_and_lowercase(self):
+        """A reuse sequence distinguishes MRU from both LRU and FIFO."""
+        # Fill 16 lines, hit 0, insert 16, then reuse 0 and 16.
+        # LRU protects 0: 3 hits, 17 misses. FIFO loses 0: 2 hits,
+        # 18 misses. MRU loses 0, then 16: 1 hit, 19 misses.
+        blocks = list(range(16)) + [0, 16, 0, 16]
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "mru.trace.txt"
+            write_text(trace, "".join("PC R 0x{:x}\n".format(b * 64)
+                                     for b in blocks))
+            for policy, expected in (("LRU", "85.00"), ("FIFO", "90.00"),
+                                     ("MRU", "95.00"), ("mru", "95.00")):
+                with self.subTest(policy=policy):
+                    result = self.run_program(trace, "--size-kb", "1",
+                                              "--ways", "16", "--policy", policy)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout,
+                                     "Cache miss rate: {}%\n".format(expected))
+                    self.assertEqual(result.stderr, "")
 
     def test_unknown_policy_is_rejected_by_argparse(self):
         with tempfile.TemporaryDirectory() as folder:
