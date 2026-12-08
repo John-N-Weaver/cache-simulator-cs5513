@@ -20,7 +20,7 @@
 # exit status 2, preventing an accidental path or experiment setting from
 # being silently ignored.
 
-if [ "$#" -ne 1 ]; then
+if [ "$#" -lt 1 ]; then
     printf 'Usage: run_sim.sh TRACE_FILE\n' >&2
     exit 2
 fi
@@ -34,4 +34,5 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # Quoting "$1" preserves the complete trace path as one argument even when it
 # contains spaces. exec replaces the shell process, so Python's output and
 # exit status reach the user without an additional wrapper message.
-exec python3 "$DIR/cache_sim.py" --trace "$1"
+exec python3 "$DIR/cache_sim.py" --trace "$1" --size-kb "$2" --ways "$3" --block-size "$4" --policy "$5"
+# example: ./run_sim.sh memory_traces/naive_dgemm_full.trace.txt/naive_dgemm_full.trace.txt 256 16 64 LRU
