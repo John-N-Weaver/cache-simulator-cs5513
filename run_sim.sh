@@ -34,4 +34,4 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # Quoting "$1" preserves the complete trace path as one argument even when it
 # contains spaces. exec replaces the shell process, so Python's output and
 # exit status reach the user without an additional wrapper message.
-exec python3 "$DIR/cache_sim.py" "$1"
+exec python3 "$DIR/cache_sim.py" --trace "$1"
