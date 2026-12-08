@@ -22,7 +22,8 @@ that remains before final submission.
 The Cache Simulator reads a memory trace and models a set-associative data
 cache with configurable capacity, associativity, block size, and replacement
 policy. It uses exact Least Recently Used (LRU) replacement by default, offers
-First-In, First-Out (FIFO) replacement for experiments, and applies write-back
+First-In, First-Out (FIFO) and Most Recently Used (MRU) replacement for
+experiments, and applies write-back
 updates with dirty bits and write allocation on write misses. Each valid trace record produces one cache
 access. Malformed records are skipped without entering the hit/miss
 denominator.
@@ -203,14 +204,14 @@ can report the same version.
 | `run_sim.sh` | Single-argument Bash wrapper. Locates `cache_sim.py` beside itself, preserves the trace path as one argument, and launches the default configuration. |
 | `cache_sim.py` | Command-line coordinator and streaming `run_trace()` loop. Supports the ordinary one-line result and optional experiment settings. |
 | `trace_parser.py` | Converts one trace record into `(operation, address)` and raises `ValueError` for malformed input. The unused PC field is not interpreted. |
-| `cache.py` | Implements geometry validation, address splitting, exact LRU and FIFO replacement, write-back dirty state, and unrounded miss-rate arithmetic. |
+| `cache.py` | Implements geometry validation, address splitting, exact LRU, FIFO, and MRU replacement, write-back dirty state, and unrounded miss-rate arithmetic. |
 | `run_tests.py` | Timed unittest launcher. Appends test count, environment, elapsed seconds, and outcome to `change_log.md`. |
 | `test_parser.py` | Six parser tests covering valid input, malformed records, whitespace, and the unvalidated PC field. |
-| `test_cache.py` | Forty-five cache tests covering address arithmetic, geometry, associativity, LRU, FIFO, dirty state, and write-back behavior. |
+| `test_cache.py` | Fifty-four cache tests covering address arithmetic, geometry, associativity, LRU, FIFO, MRU, dirty state, and write-back behavior. |
 | `test_sim.py` | Twenty-eight trace-loop and command-line tests covering processing order, errors, rates, defaults, the policy option, paths, and exact output. |
 | `test_wrapper.py` | Five Bash integration tests covering arguments, paths, direct execution, working directories, and default cache behavior. |
 | `run_references.py` | Sequential comparison of five supplied traces with provided reference rates, including exact output and per-trace timing. |
-| `test_references.py` | Eight tests of reference settings, comparisons, failures, timing, selection, paths, and logging. |
+| `test_references.py` | Nine tests of reference settings, comparisons, failures, timing, selection, paths, and logging. |
 | `diagnose_trace.py` | Multi-line diagnostic showing exact counts, unrounded rates, denominator alternatives, and rounding boundaries. |
 | `test_diagnose.py` | Six tests comparing the diagnostic with independently calculated results and unchanged simulator stdout. |
 | `run_experiments.py` | One-factor-at-a-time sensitivity runner for every replacement policy, with exact-count CSV output, block and set counts, an assumed timing model (average memory access time), and per-configuration simulator timing. |
@@ -248,7 +249,7 @@ status reach the user directly.
 
 ```bash
 python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
-                       [--block-size N] [--policy {LRU,FIFO}]
+                       [--block-size N] [--policy {LRU,FIFO,MRU}]
                        [--show-skipped]
 ```
 
@@ -257,7 +258,7 @@ python3 cache_sim.py TRACE_FILE [--size-kb N] [--ways N]
 | `--size-kb N` | Total cache capacity in KB | 1024 KB |
 | `--ways N` | Number of lines per set | 16 |
 | `--block-size N` | Bytes per block | 64 |
-| `--policy {LRU,FIFO}` | Replacement policy; lowercase input is accepted | LRU |
+| `--policy {LRU,FIFO,MRU}` | Replacement policy; lowercase input is accepted | LRU |
 | `--show-skipped` | Print malformed-line count to stderr after success | Disabled |
 
 Example with a 32 KB cache and an optional skipped-line report:
@@ -416,6 +417,15 @@ its arrival position, and F evicts B. The final order is C, D, E, F. In a
 direct-mapped cache, each set holds one line, so FIFO and LRU always choose the
 same victim and produce identical results.
 
+### MRU Replacement
+
+`--policy MRU` keeps the same recency order as LRU (a hit moves its tag to the
+most recent end) but evicts from the opposite end: the block used most
+recently is replaced. For the same A, B, C, D, E, B, F sequence in a four-line
+set, E evicts D, the B hit makes B most recent, and F evicts B. The final
+order is A, C, E, F. In a direct-mapped cache all three policies choose the
+same victim.
+
 ### Write-Back and Dirty State
 
 A read never sets or clears a dirty bit. A write hit sets it, and a write miss
@@ -457,18 +467,18 @@ trace deliverables.
 | Test module | Test methods | Coverage |
 | --- | ---: | --- |
 | `test_parser.py` | 6 | Record structure, operations, addresses, malformed partitions, and PC handling |
-| `test_cache.py` | 45 | Address math, geometry, associativity, LRU, FIFO, dirty state, and write-back |
-| `test_sim.py` | 28 | Trace order, skips, exception boundaries, rates, defaults, CLI, policy option, and output |
+| `test_cache.py` | 54 | Address math, geometry, associativity, LRU, FIFO, MRU, dirty state, and write-back |
+| `test_sim.py` | 29 | Trace order, skips, exception boundaries, rates, defaults, CLI, policy option, and output |
 | `test_wrapper.py` | 5 | Bash arguments, spaced paths, working directories, direct execution, and defaults |
 | `test_diagnose.py` | 6 | Exact diagnostic counts, rates, rounding, reports, and failures |
 | `test_experiments.py` | 27 | Sweep design for every policy, fixed factors, batches, invalid rows, block counts, timing model, CSV appending, and timestamps |
 | `test_compat.py` | 9 | Python 3.4 helper behavior, newer-feature source scan, and submission independence |
-| `test_references.py` | 8 | Reference runner comparisons, timing, selection, failures, and logs |
+| `test_references.py` | 9 | Reference runner comparisons, timing, selection, failures, logs, and the full `4MB_4B` trace regression check |
 | `test_runner.py` | 7 | Timed-runner measurements, statuses, history, skips, and failures |
 
-The seven default groups contain 126 tests. `test_references` and `test_runner`
-are selectable additional groups containing 15 more tests, for a total of 141.
-To run all 141 tests using standard unittest discovery:
+The seven default groups contain 136 tests. `test_references` and `test_runner`
+are selectable additional groups containing 16 more tests, for a total of 152.
+To run all 152 tests using standard unittest discovery:
 
 ```bash
 python3 -m unittest discover
@@ -483,7 +493,7 @@ historical timing. `run_tests.py` does not import or modify the simulator's
 entry point. It uses the actual `unittest.TestResult`, not terminal-text
 parsing, to determine counts and outcomes.
 
-Run the default 126-test suite:
+Run the default 136-test suite:
 
 ```bash
 python3 run_tests.py
@@ -535,6 +545,26 @@ cache settings apply to each comparison, not necessarily to the ordinary
 | `naive_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 49.37% | Match |
 | `openblas_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 8.30% | Match |
 | `openblas_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 7.50% | Match |
+
+### Full-Trace Regression Test
+
+`test_references.py` includes one test that replays the complete `4MB_4B`
+trace with a 4096 KB (4 MB) cache, 16 ways, and 64-byte blocks, and requires
+the exact line `Cache miss rate: 2.08%` (65,536 misses in 3,145,728 accesses).
+The same trace gives 6.25% at the 1 MiB default, so the test detects a cache
+size conversion mistake.
+
+```bash
+python3 run_tests.py test_references
+```
+
+The trace is not stored in Git. The test looks for `4MB_4B` (or `4MB_4`) beside
+the code, or in the folder named by the `CACHE_TRACE_DIR` environment variable.
+When the file is absent the test is skipped and the runner reports
+`PASS WITH SKIPS`, which is not a verification of the 2.08% result.
+When the file is found, the test prints a line such as
+`4MB trace file tested: /path/to/4MB_4B (81,788,928 bytes)` showing the exact
+copy it ran.
 
 ### Reference Comparison Command
 
@@ -632,7 +662,8 @@ terminal's shell. The selected Python interpreter must be able to run the
 project's standard-library Python code.
 
 The default run evaluates both `ls.trace.txt` and `gcc.trace.txt`, producing
-40 result rows per trace (80 data rows total). The script prints a completion
+60 result rows per trace (120 data rows total): 20 configurations for each
+of the three replacement policies (LRU, FIFO, MRU). The script prints a completion
 message for each trace, a final message reporting the CSV destination,
 number of rows written or appended, and run timestamp, and one line stating
 the assumed hit time and miss penalty.
@@ -643,6 +674,17 @@ Repeat `--trace` to specify multiple input files. Explicit trace selections
 replace the default pair; they do not add to it. Use `--output` to select a
 CSV destination. The destination's parent folder must already exist.
 
+No option is required: with no options the script reads `ls.trace.txt` and
+`gcc.trace.txt` beside it and appends to `experiment_results.csv`. Add
+`--output` only to keep a separate results file, or when
+`experiment_results.csv` was made by an earlier version of the script (see
+Step 4). For example, to run the default traces into a separate file:
+
+```bash
+python3 run_experiments.py --output experiment_results_mru.csv
+```
+
+Add `--trace` only for traces other than the default pair or stored elsewhere.
 For example, if the decompressed traces are in a `memory_traces` subfolder:
 
 **Linux or Git Bash**
@@ -670,7 +712,8 @@ By default, the script writes **`experiment_results.csv`** beside
 that file in VS Code, Excel, or another CSV-compatible application. If
 `--output` was specified, open the file at that location instead.
 
-Each successful default run appends 80 data rows to the CSV. A new or empty
+Each successful default run appends 120 data rows to the CSV. Earlier rows are
+kept, never overwritten. A new or empty
 file receives a header first. The first column, `run_timestamp`, records the
 local start time of the run (`YYYY-MM-DD HH:MM:SS`). All rows from the same
 invocation share that timestamp. Filter or group by the timestamp to separate
@@ -701,7 +744,7 @@ shows which assumptions produced it.
 
 The sensitivity study uses a one-factor-at-a-time (OFAT) design around a
 **32 KB, 8-way, 64-byte** baseline. Every sweep is repeated for every
-replacement policy the simulator supports (currently LRU and FIFO), so each
+replacement policy the simulator supports (currently LRU, FIFO, and MRU), so each
 policy can be compared across every parameter. Write-back and write
 allocation remain constant throughout the study. Cache capacities use
 1 KB = 1024 bytes.
@@ -712,7 +755,7 @@ allocation remain constant throughout the study. Cache capacities use
 | Associativity | 1, 2, 4, 8, 16, fully associative | 32 KB, 64 B blocks | 6 |
 | Block size | 16, 32, 64, 128, 256 B | 32 KB, 8 ways | 5 |
 | **Total per policy** | | | **20** |
-| **Total per trace (2 policies)** | | | **40** |
+| **Total per trace (3 policies)** | | | **60** |
 
 The cache-size sweep is also the number-of-blocks sweep. Block size and ways
 stay fixed, so only the block count changes: from 16 blocks at 1 KB to
@@ -723,10 +766,10 @@ to block count alone.
 
 The fully associative configuration has one set with all 512 cache lines
 (32 × 1024 / 64). The baseline occurs once in each sweep of each policy, so
-40 result rows do not mean 40 unique parameter combinations. The `sweep`
+60 result rows do not mean 60 unique parameter combinations. The `sweep`
 column identifies the experimental category. To compare policies, match rows
-with the same trace, cache size, ways, and block size. LRU and FIFO must
-produce identical results in a direct-mapped cache because each set contains
+with the same trace, cache size, ways, and block size. All three policies
+must produce identical results in a direct-mapped cache because each set contains
 only one possible victim.
 
 ### Memory Trace Processing
@@ -825,7 +868,7 @@ outside that measured interval.
 | `block_size_bytes` | Bytes per cache line |
 | `total_blocks` | Number of cache lines (cache size / block size) |
 | `num_sets` | Number of sets (total blocks / ways) |
-| `replacement_policy` | LRU or FIFO |
+| `replacement_policy` | LRU, FIFO, or MRU |
 | `write_policy` | Write-back, write-allocate |
 | `status` | `ok` or `skipped_invalid` |
 | `accesses` | Number of valid memory accesses |

@@ -18,11 +18,20 @@ logging and missing-file failure behavior.
 The small fixtures test the comparison tool itself; they are not substitutes
 for measurements from the full supplied traces.
 
+One regression test does replay a full supplied trace: 4MB_4B at 4096 KB
+(4 MB), 16 ways, and 64-byte blocks must print exactly 2.08%. The trace is too
+large for Git, so the test looks for it beside the code (or in the folder named
+by the CACHE_TRACE_DIR environment variable) and reports a visible skip, not a
+pass, when the file is absent. When the file is found, the test prints its full
+path and size so the tested copy can be confirmed.
+
 Run with: python3 test_references.py -v
 """
 
 import io
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -119,6 +128,49 @@ class TestReferenceRunner(unittest.TestCase):
             with patch.object(runner, "run_process", return_value=result):
                 with self.assertRaises(OSError):
                     runner.check_reference("bw_mem", folder, Path(folder), io.StringIO())
+
+
+def find_4mb_4b_trace():
+    """
+    Purpose:
+        Locate the full 4MB_4B trace used by the regression test below.
+
+    Returns:
+        (trace, folder): trace is the file's path, or None when it is absent;
+        folder is where the search looked (beside the code, or the folder
+        named by CACHE_TRACE_DIR).
+    """
+    folder = Path(os.environ.get("CACHE_TRACE_DIR", str(runner.ROOT)))
+    # The supplied file is named 4MB_4B; John's local copy is named 4MB_4.
+    for name in ("4MB_4B", "4MB_4"):
+        if (folder / name).is_file():
+            return folder / name, folder
+    return None, folder
+
+
+class TestSuppliedTraceRegression(unittest.TestCase):
+    def test_4mb_4b_trace_at_4_mb_16_ways_64_byte_blocks_is_2_08_percent(self):
+        """
+        The trace has 3,145,728 accesses and 65,536 misses at this geometry:
+        65,536 / 3,145,728 = 1/48 = 2.0833...%, printed as 2.08%. At the
+        1 MiB default the same trace gives 6.25%, so a cache-size conversion
+        mistake (KB treated as bytes or MB) cannot produce the expected line.
+        """
+        trace, folder = find_4mb_4b_trace()
+        if trace is None:
+            self.skipTest("4MB_4B trace not found in {}".format(folder))
+        # Show which copy is being tested. The message goes to standard
+        # error, beside the test results, and starts on its own line.
+        print("\n    4MB trace file tested: {} ({:,} bytes)".format(
+                  os.path.abspath(str(trace)), trace.stat().st_size),
+              file=sys.stderr)
+        command = [sys.executable, str(runner.ROOT / "cache_sim.py"),
+                   str(trace), "--size-kb", "4096", "--ways", "16",
+                   "--block-size", "64"]
+        result = run_process(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Cache miss rate: 2.08%\n")
+        self.assertEqual(result.stderr, "")
 
 
 if __name__ == "__main__":

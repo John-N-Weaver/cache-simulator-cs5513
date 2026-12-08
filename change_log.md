@@ -1780,3 +1780,53 @@ Mutation-check counts and durations were not recorded.
 - Result: PASS
 - Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
 - Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T04:13:02+00:00)
+- Test groups: test_references
+- Environment: Windows, Python 3.14.10
+- Tests run: 8
+- Elapsed wall-clock seconds: 0.720
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T04:15:22+00:00)
+- Test groups: test_references
+- Environment: Windows, Python 3.14.10
+- Tests run: 8
+- Elapsed wall-clock seconds: 0.762
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T04:34:21+00:00)
+- Test groups: test_references
+- Environment: Windows, Python 3.14.10
+- Tests run: 9
+- Elapsed wall-clock seconds: 3.196
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T04:37:14+00:00)
+- Test groups: test_references
+- Environment: Windows, Python 3.14.10
+- Tests run: 9
+- Elapsed wall-clock seconds: 3.045
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
+
+
+### Automated test run (2026-12-08T04:50:21+00:00)
+- Test groups: test_references
+- Environment: Windows, Python 3.14.10
+- Tests run: 9
+- Elapsed wall-clock seconds: 3.056
+- Result: PASS
+- Failures: 0; errors: 0; skipped: 0; expected failures: 0; unexpected successes: 0
+- Timing scope: test loading and execution, excluding log writing.
