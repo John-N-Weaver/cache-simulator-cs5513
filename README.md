@@ -10,13 +10,12 @@ GitHub:       <https://github.com/John-N-Weaver/cache-simulator-cs5513>
 
 Created:      Nov 27, 2026
 
-Last updated: Dec 7, 2026
+Last updated: Dec 8, 2026
 
 This document explains the simulator's purpose, Python environment, file
 organization, command-line interfaces, cache model, validation tools, reference
-comparisons, and sensitivity-analysis data format. It also records the known
-reference-data exception and identifies work that remains before final
-submission.
+comparisons, and sensitivity-analysis data format. It also identifies work
+that remains before final submission.
 
 ## Project Overview
 
@@ -519,7 +518,8 @@ extraction verifies archive permissions and shebang execution.
 
 ## Reference Example Validation
 
-The following rates come from the provided reference examples. The listed
+The following rates come from the provided reference examples, with the
+professor-confirmed 50.25% rate for `naive_dgemm.trace.txt`. The listed
 cache settings apply to each comparison, not necessarily to the ordinary
 1 MiB default invocation.
 
@@ -535,7 +535,6 @@ cache settings apply to each comparison, not necessarily to the ordinary
 | `naive_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 49.37% | Match |
 | `openblas_dgemm.trace.txt` | 256 KB, 16-way, 64 B blocks | 8.30% | Match |
 | `openblas_dgemm_full.trace.txt` | 256 KB, 16-way, 64 B blocks | 7.50% | Match |
-
 
 ### Reference Comparison Command
 
@@ -560,8 +559,7 @@ Names are case-sensitive. Trace files must already be extracted and default to
 the folder beside the script. Missing files, tracebacks, wrong rates, extra
 output, stderr, and nonzero exits fail the affected comparison. Later checks
 continue, and the final exit status is zero only when every selected comparison
-passes. The known `naive_dgemm` exception therefore still reports `FAIL` in
-this strict tool.
+passes.
 
 ## Diagnostic Reports
 

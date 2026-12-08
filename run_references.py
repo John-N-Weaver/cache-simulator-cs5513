@@ -40,15 +40,16 @@ ROOT = Path(__file__).resolve().parent
 
 # An OrderedDict keeps the checks in this order on Python 3.4, where a plain
 # dictionary has no fixed order.
-# The filenames, capacities, and expected rates reproduce the provided
-# examples exactly. The separate ls and gcc checks are not repeated here.
-REFERENCES = {
-    "bw_mem": ("bw_mem.traces.txt", 4096, "1.56"),
-    "naive_dgemm": ("naive_dgemm.trace.txt", 256, "50.25"),
-    "naive_dgemm_full": ("naive_dgemm_full.trace.txt", 256, "49.37"),
-    "openblas_dgemm": ("openblas_dgemm.trace.txt", 256, "8.30"),
-    "openblas_dgemm_full": ("openblas_dgemm_full.trace.txt", 256, "7.50"),
-}
+# The filenames, capacities, and expected rates follow the provided examples
+# and professor-confirmed corrections. The separate ls and gcc checks are not
+# repeated here.
+REFERENCES = OrderedDict((
+    ("bw_mem", ("bw_mem.traces.txt", 4096, "1.56")),
+    ("naive_dgemm", ("naive_dgemm.trace.txt", 256, "50.25")),
+    ("naive_dgemm_full", ("naive_dgemm_full.trace.txt", 256, "49.37")),
+    ("openblas_dgemm", ("openblas_dgemm.trace.txt", 256, "8.30")),
+    ("openblas_dgemm_full", ("openblas_dgemm_full.trace.txt", 256, "7.50")),
+))
 
 
 def check_reference(name, trace_dir, log_path, stream=None):

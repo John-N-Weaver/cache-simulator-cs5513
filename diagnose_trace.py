@@ -146,7 +146,7 @@ def main(argv=None):
     parser.add_argument("--ways", type=int, default=DEFAULT_WAYS)
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE)
     parser.add_argument("--expected", metavar="XX.XX",
-                        help="provided reference rate to compare, for example 50.24")
+                        help="provided reference rate to compare, for example 50.25")
     args = parser.parse_args(argv)
 
     summary = summarize(args.trace, args.size_kb, args.ways, args.block_size)

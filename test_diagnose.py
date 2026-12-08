@@ -77,7 +77,7 @@ class TestDiagnoseTrace(unittest.TestCase):
             trace = self.write_trace(folder)
             summary = diagnose_trace.summarize(trace, 1, 1, 64)
             match = diagnose_trace.build_report(summary, 1, 1, 64, "66.67")
-            differs = diagnose_trace.build_report(summary, 1, 1, 64, "50.24")
+            differs = diagnose_trace.build_report(summary, 1, 1, 64, "40.00")
         self.assertIn("Expected: 66.67%", match)
         self.assertIn("Rounding boundary 66.675%: 2.000 misses of 3 accesses",
                       match)
