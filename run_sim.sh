@@ -34,17 +34,30 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 NAME="$(basename "$TRACE")"
 BLOCK_SIZE=64
 
+#README example, originally I had it as this, but instructions say 1MB 16 ways as default
+  # 1KB_64B)     SIZE_KB=1;  WAYS=16; POLICY=LRU ;;
+    # 4MB_4)     SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
+    # 32MB_4B)     SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
+    # bw_mem.traces.txt) SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
+    # ls.trace.txt)       SIZE_KB=32;  WAYS=16; POLICY=LRU ;;
+    # gcc.trace.txt)       SIZE_KB=32;  WAYS=16; POLICY=LRU ;;
+    # openblas_dgemm.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
+    # full_dgemm.traces.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;; # this one has different .txt name consistency
+    # naive_dgemm.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
+    # naive_dgemm_full.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
+    # *)
+
 case "$NAME" in
-    1KB_64B)     SIZE_KB=1;  WAYS=16; POLICY=LRU ;;
-    4MB_4)     SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
-    32MB_4B)     SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
-    bw_mem.traces.txt) SIZE_KB=4096;  WAYS=16; POLICY=LRU ;;
-    ls.trace.txt)       SIZE_KB=32;  WAYS=16; POLICY=LRU ;;
-    gcc.trace.txt)       SIZE_KB=32;  WAYS=16; POLICY=LRU ;;
-    openblas_dgemm.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
-    full_dgemm.traces.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;; # this one has different .txt name consistency
-    naive_dgemm.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
-    naive_dgemm_full.trace.txt)   SIZE_KB=256;  WAYS=16; POLICY=LRU ;;
+    1KB_64B)     SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    4MB_4)     SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    32MB_4B)     SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    bw_mem.traces.txt) SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    ls.trace.txt)       SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    gcc.trace.txt)       SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    openblas_dgemm.trace.txt)   SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    full_dgemm.traces.txt)   SIZE_KB=1024;  WAYS=16; POLICY=LRU ;; # this one has different .txt name consistency
+    naive_dgemm.trace.txt)   SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
+    naive_dgemm_full.trace.txt)   SIZE_KB=1024;  WAYS=16; POLICY=LRU ;;
     *)
         SIZE_KB=1024
         WAYS=16
